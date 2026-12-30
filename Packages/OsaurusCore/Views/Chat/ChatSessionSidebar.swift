@@ -520,8 +520,9 @@ struct ChatSessionSidebar: View {
                         tab?.isHibernated == true ? metadata : savedConversation(chat), agentId: windowAgentId)
                 }
             },
-            // A chat that already has a tab opens there with a click.
-            onOpenInNewTab: (chat.openTabId == nil ? onOpenInNewTab : nil)
+            // A chat that already has a tab in the strip opens there with a click.
+            onOpenInNewTab: (openChats.contains { $0.id == chat.openTabId && !$0.isHiddenFromStrip }
+                ? nil : onOpenInNewTab)
                 .map { open in { open(savedConversation(chat)) } })
             .preference(key: VisibleChatOrderKey.self, value: selection == nil ? [] : [chat.id])
     }

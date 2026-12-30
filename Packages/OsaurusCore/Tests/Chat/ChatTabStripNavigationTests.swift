@@ -111,6 +111,77 @@ struct ChatTabStripNavigationTests {
         }
     }
 
+    // MARK: Tabs kept out of the strip
+
+    @Test func tabsRememberedBeforeTheStripStayOutUntilOpened() async throws {
+        try await ChatHistoryTestStorage.run {
+            let old = stored("Old")
+            let reading = stored("Reading")
+            defer {
+                ChatSessionsManager.shared.delete(id: old.id)
+                ChatSessionsManager.shared.delete(id: reading.id)
+            }
+            let legacy = ChatTabLayoutRecord(
+                tabs: [
+                    .init(sessionId: old.id, lastActivatedAt: Date(timeIntervalSince1970: 1)),
+                    .init(sessionId: reading.id, lastActivatedAt: Date(timeIntervalSince1970: 2)),
+                ],
+                activeSessionId: reading.id,
+                savedAt: Date()
+            )
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { window.cleanup() }
+
+            #expect(window.restoreTabs(from: legacy) == 2, "both tabs are still restored")
+            await window.awaitTranscriptHydration()
+            #expect(window.stripTabs.map(\.session.sessionId) == [reading.id])
+            #expect(!window.availableWindowShortcuts.contains(.showNextTab))
+            let listed = window.commandPaletteChats(saved: [old, reading]).chats
+            #expect(listed.contains { $0.id == old.id && !$0.isOpen }, "found like any saved chat")
+
+            // Still out after another relaunch.
+            let saved = window.tabLayoutSnapshot()
+            #expect(saved.tabs.map(\.shownInStrip) == [nil, true])
+            let decoded = try JSONDecoder().decode(ChatTabLayoutRecord.self, from: JSONEncoder().encode(saved))
+            #expect(decoded.tabs.map(\.shownInStrip) == [nil, true])
+
+            window.openChatFromCommandPalette(id: old.id)
+            window.focusTab(forSessionId: reading.id)
+            await window.awaitTranscriptHydration()
+            #expect(window.stripTabs.map(\.session.sessionId) == [old.id, reading.id])
+
+            let next = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { next.cleanup() }
+            #expect(next.restoreTabs(from: window.tabLayoutSnapshot()) == 2)
+            #expect(next.stripTabs.map(\.session.sessionId) == [old.id, reading.id])
+        }
+    }
+
+    @Test func closingTheLastShownTabNeverRevealsAHiddenOne() async throws {
+        try await ChatHistoryTestStorage.run {
+            let old = stored("Old")
+            let shown = stored("Shown")
+            defer {
+                ChatSessionsManager.shared.delete(id: old.id)
+                ChatSessionsManager.shared.delete(id: shown.id)
+            }
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId, sessionData: shown)
+            defer { window.cleanup() }
+            let legacy = ChatTabLayoutRecord(
+                tabs: [.init(sessionId: old.id, lastActivatedAt: Date())],
+                activeSessionId: nil,
+                savedAt: Date()
+            )
+            #expect(window.restoreTabs(from: legacy) == 1)
+
+            #expect(window.closeActiveTabIfPossible())
+            #expect(window.session.sessionId == nil, "a blank chat takes over")
+            #expect(window.stripTabs.count == 1)
+            #expect(window.tabs.contains { $0.session.sessionId == old.id && $0.isHiddenFromStrip })
+            #expect(!window.closeActiveTabIfPossible(), "a lone blank tab falls through to the window")
+        }
+    }
+
     // MARK: Palette
 
     @Test func paletteOpensASavedChatInItsOwnTab() async throws {

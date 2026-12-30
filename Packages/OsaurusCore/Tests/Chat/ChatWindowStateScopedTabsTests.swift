@@ -404,6 +404,31 @@ struct ChatWindowStateScopedTabsTests {
         }
     }
 
+    @Test func backgroundRun_staysOutOfTheStripUntilOpened() async throws {
+        try await ChatHistoryTestStorage.run {
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { window.cleanup() }
+            addTurn(window.session, "default work")
+            let home = window.activeTabId
+
+            let task = makeRegistryTask(agentId: Agent.defaultId, title: "Done job", status: .completed(summary: "ok"))
+            mgr.registerTaskForTesting(task)
+            defer { mgr.finalizeTask(task.id) }
+            #expect(window.attachBackgroundTab(for: task))
+            let runTab = try #require(window.tabs.first { $0.session === task.chatSession })
+
+            #expect(window.stripTabs.map(\.id) == [home])
+            window.selectAdjacentTab(offset: 1)
+            #expect(window.activeTabId == home)
+            window.closeOtherStripTabs(keeping: home)
+            #expect(mgr.taskState(for: task.id) === task, "closing other tabs leaves the run alone")
+
+            #expect(window.focusTab(forSessionId: task.id))
+            window.selectTab(id: home)
+            #expect(window.stripTabs.map(\.id) == [home, runTab.id], "once opened it stays in the strip")
+        }
+    }
+
     @Test func focusTab_bringsARunsTabForward() async throws {
         try await ChatHistoryTestStorage.run {
             let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)

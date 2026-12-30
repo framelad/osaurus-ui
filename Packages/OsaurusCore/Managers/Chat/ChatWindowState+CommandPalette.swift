@@ -123,6 +123,8 @@ extension ChatWindowState {
                 row != nil || tab.isHibernated || !live.turns.isEmpty || live.isStreaming
                 || live.awaitingClarify != nil || live.isHydratingTranscript
             guard hasContent else { continue }
+            // A tab kept out of the strip is listed like any saved chat.
+            if tab.isHiddenFromStrip, row?.archived ?? live.archived { continue }
             let id = live.sessionId ?? tab.id
             guard badges[id] == nil else { continue }
             let owner = badge(ChatTabScope.of(live))
@@ -134,7 +136,7 @@ extension ChatWindowState {
                     agentName: owner.name,
                     updatedAt: max(live.updatedAt, row?.updatedAt ?? .distantPast),
                     isPinned: row?.pinned ?? live.pinned,
-                    tabActivatedAt: tab.lastActivatedAt,
+                    tabActivatedAt: tab.isHiddenFromStrip ? nil : tab.lastActivatedAt,
                     isCurrent: tab.id == activeTabId && showsConversation
                 )
             )

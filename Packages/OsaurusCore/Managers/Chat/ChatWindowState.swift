@@ -108,6 +108,10 @@ struct ChatTab: Identifiable, Equatable {
     /// ids; no turns, no warm-up) so the chip still renders; the transcript
     /// reloads from disk when the tab is selected again.
     var isHibernated: Bool = false
+    /// A tab the person never opened as one: a background run attached on
+    /// its own, or a tab remembered from before the strip was shown. It
+    /// stays out of the strip until it is brought on screen.
+    var isHiddenFromStrip: Bool = false
 
     static func == (lhs: ChatTab, rhs: ChatTab) -> Bool {
         lhs.id == rhs.id && lhs.session === rhs.session && lhs.kind == rhs.kind
@@ -204,7 +208,13 @@ final class ChatWindowState: ObservableObject {
         didSet { onTabLayoutChanged?() }
     }
     @Published private(set) var activeTabId: UUID = UUID() {
-        didSet { onTabLayoutChanged?() }
+        didSet {
+            // A tab brought on screen joins the strip for good.
+            if let idx = tabs.firstIndex(where: { $0.id == activeTabId }), tabs[idx].isHiddenFromStrip {
+                tabs[idx].isHiddenFromStrip = false
+            }
+            onTabLayoutChanged?()
+        }
     }
 
     /// Fired whenever the set of tabs or the active tab changes (and on
@@ -234,9 +244,10 @@ final class ChatWindowState: ObservableObject {
 
     /// The tabs the strip shows, across every agent, in global order.
     /// Workflow, Architect and New Agent tabs belong to their own pages
-    /// and stay out; the active tab is always included.
+    /// and stay out, as do tabs the person never opened
+    /// (`ChatTab.isHiddenFromStrip`). The active tab is always included.
     var stripTabs: [ChatTab] {
-        tabs.filter { $0.id == activeTabId || Self.isStripTab($0) }
+        tabs.filter { $0.id == activeTabId || (!$0.isHiddenFromStrip && Self.isStripTab($0)) }
     }
 
     static func isStripTab(_ tab: ChatTab) -> Bool {
@@ -921,7 +932,9 @@ final class ChatWindowState: ObservableObject {
                 CrashReportingService.recordBreadcrumb(category: "navigation", message: "home.window")
             }
         } else if surface == .chat, activeTab?.workflowID != nil || agentId == Agent.architectId {
-            if let recent = tabs.filter({ $0.workflowID == nil && $0.session.agentId != Agent.architectId })
+            let chats = tabs.filter { $0.workflowID == nil && $0.session.agentId != Agent.architectId }
+            let shown = chats.filter { !$0.isHiddenFromStrip }
+            if let recent = (shown.isEmpty ? chats : shown)
                 .max(by: { $0.lastActivatedAt < $1.lastActivatedAt }) {
                 selectTab(id: recent.id)
             } else {
@@ -1153,14 +1166,15 @@ final class ChatWindowState: ObservableObject {
     }
 
     /// The chat the person was in last: not a workflow, Architect or New
-    /// Agent chat.
+    /// Agent chat. A tab of the strip comes before one kept out of it.
     private func recentChatTab(excluding excluded: UUID? = nil) -> ChatTab? {
-        tabs.filter { tab in
+        let chats = tabs.filter { tab in
             guard tab.id != excluded, tab.workflowID == nil else { return false }
             let agent = tab.session.agentId ?? Agent.defaultId
             return agent != Agent.architectId && agent != Agent.configuratorId
         }
-        .max { $0.lastActivatedAt < $1.lastActivatedAt }
+        let shown = chats.filter { !$0.isHiddenFromStrip }
+        return (shown.isEmpty ? chats : shown).max { $0.lastActivatedAt < $1.lastActivatedAt }
     }
 
     /// Settings, on `tab` when given. The page on screen is app-wide
@@ -2777,14 +2791,14 @@ final class ChatWindowState: ObservableObject {
 
     /// Close a tab from the strip: the tab beside it takes over, whichever
     /// agent it belongs to. The last tab, and tabs outside the strip,
-    /// follow `closeTab`.
+    /// follow `closeTab`, never handing over to a tab kept out of the strip.
     func closeStripTab(id: UUID) {
         let strip = stripTabs
         guard showsTabStrip, id == activeTabId,
             let idx = strip.firstIndex(where: { $0.id == id }),
             let next = ChatTabStripLayout.neighborIndex(closing: idx, count: strip.count)
         else {
-            closeTab(id: id)
+            closeTab(id: id, skippingHiddenTabs: true)
             return
         }
         let closing = strip[idx]
@@ -2814,14 +2828,17 @@ final class ChatWindowState: ObservableObject {
     /// window. A New Agent chat hands over to the chat before it instead.
     /// A closing tab's session follows the window-close rules:
     /// shared / registry-owned → unlink only; mid-run → detach to the
-    /// background registry; idle → save and stop.
-    func closeTab(id: UUID) {
+    /// background registry; idle → save and stop. `skippingHiddenTabs`
+    /// leaves tabs kept out of the strip from taking over.
+    func closeTab(id: UUID, skippingHiddenTabs: Bool = false) {
         guard let idx = tabs.firstIndex(where: { $0.id == id }) else { return }
         let closing = tabs[idx]
         let scope = ChatTabScope.of(closing.session)
         let scoped = tabs(in: scope)
         let scopedIdx = scoped.firstIndex(where: { $0.id == id }) ?? 0
-        let siblings = scoped.filter { $0.id != id }
+        let candidates = skippingHiddenTabs ? scoped.filter { $0.id == id || !$0.isHiddenFromStrip } : scoped
+        let candidateIdx = candidates.firstIndex(where: { $0.id == id }) ?? 0
+        let siblings = candidates.filter { $0.id != id }
         let isAgentCreation = scope == .local(Agent.configuratorId)
         // A lone blank tab has nothing to close.
         if id == activeTabId, !isAgentCreation, siblings.isEmpty, !closing.isHibernated, closing.kind == .chat,
@@ -2870,7 +2887,7 @@ final class ChatWindowState: ObservableObject {
             }
         } else {
             tabs.remove(at: idx)
-            let neighborId = siblings[min(scopedIdx, siblings.count - 1)].id
+            let neighborId = siblings[min(candidateIdx, siblings.count - 1)].id
             guard let neighborIdx = tabs.firstIndex(where: { $0.id == neighborId }) else { return }
             if tabs[neighborIdx].isHibernated { wake(tabAt: neighborIdx) }
             tabs[neighborIdx].lastActivatedAt = Date()
@@ -2896,11 +2913,11 @@ final class ChatWindowState: ObservableObject {
             closeStripTab(id: active.id)
             return true
         }
-        let hasSiblings = scopedTabs.count > 1
+        let hasSiblings = scopedTabs.contains { $0.id != active.id && !$0.isHiddenFromStrip }
         let isAgentCreation = ChatTabScope.of(active.session) == .local(Agent.configuratorId)
         guard hasSiblings || isAgentCreation || active.isHibernated || active.kind != .chat || !isBlank(active.session)
         else { return false }
-        closeTab(id: activeTabId)
+        closeTab(id: activeTabId, skippingHiddenTabs: true)
         return true
     }
 
@@ -2944,7 +2961,9 @@ final class ChatWindowState: ObservableObject {
                 !LiveChatSessionRegistry.shared.isShared(tab.session),
                 BackgroundTaskManager.shared.task(owning: tab.session) == nil
             else { return nil }
-            return ChatTabLayoutRecord.Tab(sessionId: sessionId, lastActivatedAt: tab.lastActivatedAt)
+            return ChatTabLayoutRecord.Tab(
+                sessionId: sessionId, lastActivatedAt: tab.lastActivatedAt,
+                shownInStrip: tab.isHiddenFromStrip ? nil : true)
         }
         let activeSessionId = tabs.first { $0.id == activeTabId }?.session.sessionId
         return ChatTabLayoutRecord(
@@ -2983,6 +3002,9 @@ final class ChatWindowState: ObservableObject {
             var tab = ChatTab(id: UUID(), session: cold)
             tab.isHibernated = true
             tab.lastActivatedAt = entry.lastActivatedAt
+            // Tabs piled up unseen while 1.0 had no strip. Only the ones
+            // the strip showed come back into it.
+            tab.isHiddenFromStrip = entry.shownInStrip != true
             tabs.append(tab)
             restored += 1
         }
@@ -3022,7 +3044,8 @@ final class ChatWindowState: ObservableObject {
     /// detached) as a tab of its agent WITHOUT taking focus: the live
     /// `ChatSession` is linked to this window the way `attachSession` does
     /// and appended as an inactive tab, so the run shows up under its agent
-    /// in the strip while the user keeps working. Execution ownership stays
+    /// in the sidebar while the user keeps working. The strip leaves it out
+    /// until the user opens it. Execution ownership stays
     /// with the registry. No-op for runs without a session, and
     /// when the session already has a tab here. Returns whether a tab was
     /// added.
@@ -3037,7 +3060,9 @@ final class ChatWindowState: ObservableObject {
         live.onSessionChanged = { [weak self] in
             self?.refreshSessionsDebounced()
         }
-        tabs.append(ChatTab(id: UUID(), session: live))
+        var tab = ChatTab(id: UUID(), session: live)
+        tab.isHiddenFromStrip = true
+        tabs.append(tab)
         refreshSessions()
         return true
     }
@@ -3059,6 +3084,7 @@ final class ChatWindowState: ObservableObject {
         var tab = ChatTab(id: UUID(), session: cold)
         tab.isHibernated = true
         tab.lastActivatedAt = task.createdAt
+        tab.isHiddenFromStrip = true
         tabs.append(tab)
         return true
     }

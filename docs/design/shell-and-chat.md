@@ -270,9 +270,17 @@ blocks (Todo / Done) and prompt cards share one column:
 `ChatTabStripLayout` holds their sizing and ordering rules. Tabs are
 remembered across launches by `ChatTabLayoutStore`.
 
-- One strip holds every open chat of the window, whichever agent it is
-  with. Workflow, Architect and New Agent tabs stay out of it, and a New
-  Agent chat shows no strip.
+- One strip holds the chats the person opened in the window, whichever
+  agent they are with. Workflow, Architect and New Agent tabs stay out of
+  it, and a New Agent chat shows no strip.
+- Tabs the person never opened as tabs stay out until opened
+  (`ChatTab.isHiddenFromStrip`): background runs attached on their own
+  (automations, API, channels, delegations, runs retained across relaunch)
+  and tabs remembered from before the strip returned, which piled up
+  unseen. They remain in the sidebar and the command palette. Opening one
+  adds it to the strip, and `shownInStrip` in the saved layout remembers
+  that. Tab shortcuts, Close Other Tabs and closing the last tab skip
+  hidden tabs.
 - Tabs sit from the leading edge at equal widths, at most 240 points. They
   shrink together as more open; below 112 the extra tabs fold into an
   overflow menu, and the active tab always stays visible.
