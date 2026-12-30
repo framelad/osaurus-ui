@@ -591,7 +591,7 @@ private struct ChatTabItemView: View {
     private static let closeButtonSize: CGFloat = 15
     /// Gap between the tab's trailing edge and its ×.
     private static let closeInset: CGFloat = 5
-    /// From this width the active tab names its agent beside the title.
+    /// From this width the active tab may name its agent beside the title.
     private static let agentNameMinWidth: CGFloat = 200
 
     private var title: String {
@@ -711,7 +711,7 @@ private struct ChatTabItemView: View {
     private var chipContent: some View {
         ZStack {
             identity
-                .frame(maxWidth: .infinity, alignment: isCompact ? .center : .leading)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: isCompact ? .center : .leading)
                 .navigatorKeyboardRow(id: tabId, activate: onSelect)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: "\(title), \(avatarName)"))
@@ -785,24 +785,39 @@ private struct ChatTabItemView: View {
             }
 
             if !isNarrow {
-                Text(title)
-                    .componentInspectionText(43, role: .label, fallback: .footnote, weight: isActive ? 600 : 500, theme: theme)
-                    // Optical centring: the label's x-height sits a hair above
-                    // the avatar's centre at this size.
-                    .offset(y: 0.5)
-                    .foregroundColor(titleColor)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .layoutPriority(1)
                 if isActive, width >= Self.agentNameMinWidth {
-                    Text(verbatim: avatarName)
-                        .textStyle(.caption)
-                        .foregroundStyle(theme.text.tertiary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    // The agent's name shows only when it and the title
+                    // both fit whole. Otherwise the title has the room.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: theme.space.s6) {
+                            titleLabel
+                            Text(verbatim: "·")
+                                .textStyle(.caption)
+                                .foregroundStyle(theme.text.tertiary)
+                            Text(verbatim: avatarName)
+                                .textStyle(.caption)
+                                .foregroundStyle(theme.text.tertiary)
+                                .lineLimit(1)
+                        }
+                        .fixedSize()
+                        titleLabel
+                    }
+                } else {
+                    titleLabel
                 }
             }
         }.catalogLayoutTarget("component.library.43.elements.layout.chatTabItemView.identity.horizontalGap")
+    }
+
+    private var titleLabel: some View {
+        Text(title)
+            .componentInspectionText(43, role: .label, fallback: .footnote, weight: isActive ? 600 : 500, theme: theme)
+            // Optical centring: the label's x-height sits a hair above
+            // the avatar's centre at this size.
+            .offset(y: 0.5)
+            .foregroundColor(titleColor)
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 
     private var closeButton: some View {

@@ -75,6 +75,8 @@ enum CommandPaletteModel {
     static let chatLimit = 20
     static let commandLimit = 6
     static let messageLimit = 8
+    /// Fewer message matches go ahead of commands, so those stay in reach.
+    static let messageLimitAheadOfCommands = 4
     /// Shorter queries match too many messages to be worth a scan.
     static let minimumMessageQueryLength = 2
 
@@ -123,23 +125,26 @@ enum CommandPaletteModel {
             items: rankedCommands.prefix(commandLimit).map { .command($0.command) }
         )
 
-        // The better match leads, so Return runs "New Tab" when that is
-        // what was typed. Chats win a tie.
-        var sections: [Section]
-        if let command = rankedCommands.first?.score, command > (rankedChats.first?.score ?? Int.min) {
-            sections = [commandSection, chatSection]
-        } else {
-            sections = [chatSection, commandSection]
-        }
-
-        // Message matches arrive later, so they go below the other
-        // matches and never push those down.
         let listed = Set(rankedChats.map(\.chat.id))
         let messages =
             chats
             .filter { messageMatches.contains($0.id) && !listed.contains($0.id) }
             .sorted(by: newerFirst)
-        sections.append(Section(kind: .messages, items: messages.prefix(messageLimit).map { .chat($0) }))
+        func messageSection(limit: Int) -> Section {
+            Section(kind: .messages, items: messages.prefix(limit).map { .chat($0) })
+        }
+
+        // The better match leads, so Return runs "New Tab" when that is
+        // what was typed. Chats win a tie. Message matches arrive later
+        // and never go above the leading match.
+        var sections: [Section]
+        if let command = rankedCommands.first?.score, command > (rankedChats.first?.score ?? Int.min) {
+            sections = [commandSection, chatSection, messageSection(limit: messageLimit)]
+        } else {
+            // Chats lead, so the ones found by their messages come next.
+            let limit = rankedCommands.isEmpty ? messageLimit : messageLimitAheadOfCommands
+            sections = [chatSection, messageSection(limit: limit), commandSection]
+        }
         sections.append(Section(kind: .more, items: [.searchAllChats(query)]))
         return sections.filter { !$0.items.isEmpty }
     }

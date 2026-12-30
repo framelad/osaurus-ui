@@ -289,7 +289,9 @@ remembered across launches by `ChatTabLayoutStore`.
 - A tab shows the agent's avatar in its own color, the title, and a × at
   the trailing edge. Inactive tabs are flat, with hairlines between them.
   The active tab is a `surface.selected` pill and, from
-  200 points wide, names its agent beside the title. The × shows on the
+  200 points wide, names its agent after the title, set off by a middle
+  dot, when both fit whole. Otherwise the title has the room and
+  truncates; the tooltip always names the agent. The × shows on the
   active tab while others are open, and on hover.
 - + follows the last tab. Clicking a tab switches to it, dragging reorders
   it, and right-clicking opens the chat's actions plus Close Tab and Close
@@ -319,8 +321,11 @@ calls the sidebar, rail and menus use.
   word order and accepting initials and short abbreviations. Ties go to
   open, then pinned, then newest chats. Commands (navigation, tab and view
   actions, a new chat with each agent) lead only when they match better.
-  Chats whose messages match follow, then `Search messages for "<query>"`,
-  which opens All chats. Archived chats are left out.
+  Chats whose messages match follow the title matches, ahead of commands
+  (at most four there). When commands lead, message matches come after
+  both, so a late match never takes Return from the leading row. Last is
+  `Search messages for "<query>"`, which opens All chats. Archived chats
+  are left out.
 - Picking a chat switches to its tab, or opens it in a new tab (reusing an
   untouched one), from any destination.
 - ↑ / ↓, Tab / ⇧Tab, ⌃N / ⌃P and Page Up / Page Down move the highlight

@@ -133,6 +133,34 @@ struct CommandPaletteModelTests {
         #expect(Model.searchesMessages("ab"))
     }
 
+    @Test func messageMatchesComeAheadOfTrailingCommands() {
+        let titled = chat("Newsletter intro")
+        let bodies = (0 ..< 10).map { chat("Notes \($0)", at: Double($0)) }
+        let matches = Set(bodies.map(\.id))
+        let commands = [Model.Command(id: "n", title: "New Chat")]
+
+        let sections = Model.sections(
+            chats: [titled] + bodies, commands: commands, query: "new", messageMatches: matches)
+        #expect(sections.map(\.kind) == [.chats, .messages, .commands, .more])
+        #expect(titles(sections, .messages).count == Model.messageLimitAheadOfCommands)
+        #expect(titles(sections, .messages).first == "Notes 9")
+        let before = Model.sections(chats: [titled] + bodies, commands: commands, query: "new")
+        #expect(before.first == sections.first, "late matches leave the leading row alone")
+
+        let alone = Model.sections(chats: [titled] + bodies, commands: [], query: "new", messageMatches: matches)
+        #expect(titles(alone, .messages).count == Model.messageLimit)
+    }
+
+    @Test func aCommandThatLeadsStaysAheadOfMessageMatches() {
+        let body = chat("March notes")
+        let commands = [Model.Command(id: "s", title: "Settings")]
+        let sections = Model.sections(chats: [body], commands: commands, query: "sett", messageMatches: [body.id])
+        #expect(sections.map(\.kind) == [.commands, .messages, .more])
+        let mixed = Model.sections(
+            chats: [body, chat("Resetting plans")], commands: commands, query: "sett", messageMatches: [body.id])
+        #expect(mixed.map(\.kind) == [.commands, .chats, .messages, .more])
+    }
+
     @Test func noMatchStillOffersAllChats() {
         let sections = Model.sections(chats: [chat("Budget")], commands: [], query: "zebra")
         #expect(sections.map(\.kind) == [.more])

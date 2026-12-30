@@ -170,6 +170,8 @@ final class CommandPaletteController: ObservableObject {
             self.messageMatches = ids
             self.isSearchingMessages = false
             self.refresh()
+            // Matches landing above a picked command push it down.
+            if self.pickedId != nil { self.scrollRequest &+= 1 }
         }
     }
 
