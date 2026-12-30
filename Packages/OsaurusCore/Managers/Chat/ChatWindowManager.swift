@@ -1958,6 +1958,7 @@ private struct ChatWindowRootView: View {
 private struct ChatFullScreenHeaderView: View {
     @Environment(\.theme) private var theme
     @ObservedObject var windowState: ChatWindowState
+    @State private var headerWidth: CGFloat = 0
 
     var body: some View {
         HStack(spacing: theme.space.s0) {
@@ -1972,7 +1973,8 @@ private struct ChatFullScreenHeaderView: View {
                 ChatTabStripView(
                     windowState: windowState,
                     leadingChromeWidth: ChatShellLayout.toolbarLeadingChromeWidth,
-                    trailingChromeWidth: ChatShellLayout.toolbarTrailingChromeWidth
+                    trailingChromeWidth: ChatShellLayout.toolbarTrailingChromeWidth,
+                    headerWidth: headerWidth
                 )
                 .frame(maxWidth: .infinity)
             } else {
@@ -1984,6 +1986,8 @@ private struct ChatFullScreenHeaderView: View {
         .padding(windowState.theme.assignedMetric("component.library.43.padding", fallback: windowState.theme.space.s8))
         .frame(height: ChatView.headerHeight(windowState.theme))
         .background(Color.clear)
+        .coordinateSpace(.named(ChatTabStripView.headerSpace))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
     }
 }
 

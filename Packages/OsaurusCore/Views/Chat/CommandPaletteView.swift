@@ -220,7 +220,9 @@ struct CommandPaletteView: View {
         }
         .padding(.horizontal, theme.space.s10)
         .frame(height: CommandPaletteMetrics.rowHeight)
-        .sidebarRowChrome(isSelected: isHighlighted, isHovered: false)
+        // Only the highlighted row has a surface, so it stands out.
+        .settingsChrome(isHighlighted ? .selected : nil)
+        .contentShape(Rectangle())
         .onTapGesture { controller.open(item) }
         .onContinuousHover { phase in
             if case .active = phase { controller.hover(item.id) }

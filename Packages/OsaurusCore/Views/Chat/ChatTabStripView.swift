@@ -38,6 +38,21 @@ struct ChatTabStripView: View {
     /// first live measurement lands (see `measuredTrailingChrome`).
     var trailingChromeWidth: CGFloat = 80
 
+    /// Width of the window-wide header hosting the strip, whose coordinate
+    /// space is `headerSpace`. When set, the chrome on either side comes
+    /// from SwiftUI's layout: an AppKit reader inside the same host can
+    /// report before the host has placed it and is not told when it moves.
+    var headerWidth: CGFloat? = nil
+    nonisolated static let headerSpace = "ChatTabStripView.header"
+    /// The strip's frame in `headerSpace`.
+    @State private var headerFrame: CGRect?
+
+    private var leadingChrome: CGFloat { headerFrame?.minX ?? measuredChromeX ?? leadingChromeWidth }
+    private var trailingChrome: CGFloat {
+        if let headerWidth, let headerFrame, headerWidth > 0 { return max(0, headerWidth - headerFrame.maxX) }
+        return measuredTrailingChrome ?? trailingChromeWidth
+    }
+
     /// Distance from the strip's trailing edge to the window's trailing
     /// edge, measured from AppKit like `measuredChromeX`. Only depends on
     /// the chrome after the strip, so it too holds still during a resize.
@@ -94,13 +109,13 @@ struct ChatTabStripView: View {
         let sidebar = windowState.sidebarColumnWidth
         let inset = Self.leadingInset(
             sidebarWidth: sidebar > 0 ? ChatShellLayout.railWidth + sidebar : 0,
-            chromeWidth: measuredChromeX ?? leadingChromeWidth)
-        return inset + edgeSpacing
+            chromeWidth: leadingChrome)
+        return inset + Self.edgeGap
     }
 
     /// The one visual gap the strip keeps around its parts: from an open
-    /// rail's divider to the track, from the track to "+", and from "+" to
-    /// the right rail's divider.
+    /// rail's divider to the first tab, from the last tab to "+", and from
+    /// "+" to the right rail's divider.
     static let edgeGap: CGFloat = 12
     /// Transparent padding `HeaderActionButton` wraps around its circle;
     /// gaps beside the "+" button subtract it so the VISIBLE gap is `edgeGap`.
@@ -113,8 +128,8 @@ struct ChatTabStripView: View {
     private var trailingInset: CGFloat {
         let inset = Self.trailingInset(
             inspectorWidth: windowState.inspectorColumnWidth,
-            chromeWidth: measuredTrailingChrome ?? trailingChromeWidth)
-        return inset > 0 ? inset + edgeSpacing : max(0, edgeSpacing - headerPadding)
+            chromeWidth: trailingChrome)
+        return inset > 0 ? inset + Self.edgeGap : max(0, Self.edgeGap - headerPadding)
     }
 
     var body: some View {
@@ -145,27 +160,36 @@ struct ChatTabStripView: View {
         // The strip fills the toolbar, so its empty space must still
         // move the window the way the title bar it covers would.
         .background(WindowDragArea())
+        .onGeometryChange(for: CGRect?.self) { [inHeader = headerWidth != nil] proxy in
+            inHeader ? proxy.frame(in: .named(Self.headerSpace)) : nil
+        } action: { frame in
+            headerFrame = frame
+        }
         // Anchored to the strip's OUTER leading edge (the inset lies
         // inside the measured bounds, so the reading is the pre-inset
         // chrome edge — no feedback loop).
         .background(alignment: .leading) {
-            WindowEdgeReader(edge: .leading) { x in
-                if abs((measuredChromeX ?? -1) - x) > 0.5 {
-                    measuredChromeX = x
+            if headerWidth == nil {
+                WindowEdgeReader(edge: .leading) { x in
+                    if abs((measuredChromeX ?? -1) - x) > 0.5 {
+                        measuredChromeX = x
+                    }
                 }
+                .frame(width: 0)
             }
-            .frame(width: 0)
         }
         // Same at the OUTER trailing edge: the distance from there to
         // the window's edge is the trailing chrome, whatever AppKit (or
         // the full-screen header) puts after the strip.
         .background(alignment: .trailing) {
-            WindowEdgeReader(edge: .trailing) { gap in
-                if abs((measuredTrailingChrome ?? -1) - gap) > 0.5 {
-                    measuredTrailingChrome = gap
+            if headerWidth == nil {
+                WindowEdgeReader(edge: .trailing) { gap in
+                    if abs((measuredTrailingChrome ?? -1) - gap) > 0.5 {
+                        measuredTrailingChrome = gap
+                    }
                 }
+                .frame(width: 0)
             }
-            .frame(width: 0)
         }
         // Rail open/close slides the tabs along with the rail; keyed on
         // presence, not width, so a live resize drag is not lagged by
@@ -203,23 +227,26 @@ struct ChatTabStripView: View {
     private func fittedTabWidth(stripWidth: CGFloat) -> CGFloat {
         let visibleCount = visibleTabs(stripWidth: stripWidth).count
         let hasHidden = windowState.stripTabs.count > visibleCount
-        let available = tabsBudget(stripWidth: stripWidth) - (hasHidden ? overflowReserve : 0)
+        let available = tabsBudget(stripWidth: stripWidth) - (hasHidden ? Self.overflowButtonReserve : 0)
         return CGFloat(ChatTabStripLayout.tabWidth(
-            count: visibleCount, budget: Double(available), gap: Double(separatorSlot)))
+            count: visibleCount, budget: Double(available), gap: Double(Self.separatorWidth)))
     }
 
-    /// Width left for tabs and their separators once the "+" button and
-    /// the track's inner padding are taken out.
+    /// Width left for tabs and their separators once the "+" button is
+    /// taken out.
     private func tabsBudget(stripWidth: CGFloat) -> CGFloat {
-        stripWidth - plusReserve - 2 * trackInset
+        stripWidth - plusReserve
     }
+
+    // The strip keeps its own geometry. Family 43's shared `padding`, `gap`,
+    // `background` and `border` describe a boxed container, which would
+    // squeeze the tabs and outline each one at rest. The family's colors,
+    // type and radius still arrive through the scoped theme.
 
     static let stripHeight: CGFloat = 30
-    /// Matches the toolbar's 28pt circle buttons so the track's top and
-    /// bottom line up with theirs.
+    /// Matches the search button beside the strip so their top and bottom
+    /// line up.
     static let trackHeight: CGFloat = 28
-    /// Inset between the recessed track and the tabs it holds.
-    static let trackPadding: CGFloat = 2
 
     /// Slot between adjacent tabs: keeps neighbouring pills from touching,
     /// with the hairline divider centred in it.
@@ -229,37 +256,44 @@ struct ChatTabStripView: View {
     static let minTabWidth = CGFloat(ChatTabStripLayout.minTabWidth)
     /// Lead-in gap plus the 28pt circle and its transparent padding.
     private static let plusButtonReserve: CGFloat = (edgeGap - headerButtonPadding) + 28 + 2 * headerButtonPadding
-    private static let overflowButtonReserve: CGFloat = 40
+    /// Lead-in gap plus the chevron and a two-digit count.
+    private static let overflowButtonReserve: CGFloat = 52
+    private static let overflowButtonHeight: CGFloat = 24
 
-    /// Narrowest the toolbar item may get: one compact tab in its track,
-    /// the overflow chevron and "+". AppKit folds the trailing buttons
-    /// before it squeezes the strip below this.
-    static let minimumItemWidth: CGFloat =
-        minTabWidth + 2 * trackPadding + overflowButtonReserve + plusButtonReserve
+    /// Narrowest the toolbar item may get: one compact tab, the overflow
+    /// chevron and "+". AppKit folds the trailing buttons before it
+    /// squeezes the strip below this.
+    static let minimumItemWidth: CGFloat = minTabWidth + overflowButtonReserve + plusButtonReserve
 
+    private static func tabHeight(_ theme: any ThemeProtocol) -> CGFloat {
+        max(trackHeight, CGFloat(theme.catalogFamily(43).lineHeight(.label)) + 10)
+    }
     static func inspectionStripHeight(_ theme: any ThemeProtocol) -> CGFloat {
-        let scoped = theme.catalogFamily(43)
-        return max(scoped.assignedMetric("component.library.43.height", fallback: stripHeight), scoped.lineHeight(.label) + 2 * scoped.assignedMetric("component.library.43.padding", fallback: trackPadding) + 2)
+        max(stripHeight, tabHeight(theme) + 2)
     }
     static func inspectionMinimumItemWidth(_ theme: any ThemeProtocol) -> CGFloat {
-        let pad = theme.assignedMetric("component.library.43.padding", fallback: trackPadding)
-        let side = theme.assignedMetric("component.library.43.height", fallback: 28)
-        let gap = theme.assignedMetric("component.library.43.gap", fallback: edgeGap)
-        return minTabWidth + 2 * pad + max(overflowButtonReserve, side + 16) + gap + side + pad
+        minTabWidth + overflowButtonReserve + plusReserve(theme)
     }
-    private var edgeSpacing: CGFloat { NativeComponentInspectionStyle.metric(43, "gap", Self.edgeGap, theme) }
-    private var headerPadding: CGFloat { NativeComponentInspectionStyle.metric(43, "padding", Self.headerButtonPadding, theme) }
-    private var trackInset: CGFloat { NativeComponentInspectionStyle.metric(43, "padding", Self.trackPadding, theme) }
-    private var separatorSlot: CGFloat { NativeComponentInspectionStyle.metric(43, "gap", Self.separatorWidth, theme) }
-    private var plusReserve: CGFloat { max(0, edgeSpacing - headerPadding) + NativeComponentInspectionStyle.metric(43, "height", 28, theme) + 2 * headerPadding }
-    private var overflowReserve: CGFloat { max(Self.overflowButtonReserve, NativeComponentInspectionStyle.metric(43, "height", 22, theme) + 16) }
+    /// The padding `HeaderActionButton` draws around its "+".
+    private static func headerPadding(_ theme: any ThemeProtocol) -> CGFloat {
+        theme.catalogLayoutMetric(
+            "component.library.43.elements.layout.headerActionButton.body.paddingX",
+            inheriting: NativeComponentInspectionStyle.metric(43, "padding", theme.space.s4, theme))
+    }
+    private static func plusReserve(_ theme: any ThemeProtocol) -> CGFloat {
+        let padding = headerPadding(theme)
+        return max(0, edgeGap - padding) + NativeComponentInspectionStyle.metric(43, "height", 28, theme)
+            + 2 * padding
+    }
+    private var headerPadding: CGFloat { Self.headerPadding(theme) }
+    private var plusReserve: CGFloat { Self.plusReserve(theme) }
 
     /// How many tabs fit at a readable width, keeping the active tab visible.
     private func visibleTabs(stripWidth: CGFloat) -> [ChatTab] {
         let tabs = windowState.stripTabs
         let capacity = ChatTabStripLayout.capacity(
             count: tabs.count, budget: Double(tabsBudget(stripWidth: stripWidth)),
-            gap: Double(separatorSlot), overflowReserve: Double(overflowReserve))
+            gap: Double(Self.separatorWidth), overflowReserve: Double(Self.overflowButtonReserve))
         if capacity >= tabs.count { return tabs }
         var shown = Array(tabs.prefix(capacity))
         // The active tab always stays in the strip: swap it in for the last
@@ -293,16 +327,17 @@ struct ChatTabStripView: View {
                 }
             }
             .navigatorKeyboardScope(horizontal: true)
-            .padding(trackInset)
-            .frame(height: max(Self.trackHeight, Self.inspectionStripHeight(theme) - 2))
-            .background {
-                RoundedRectangle(cornerRadius: theme.radius.medium, style: .continuous)
-                    .fill(theme.assignedColor("component.library.43.background", fallback: .clear))
-            }
+            .frame(height: Self.tabHeight(theme))
             // Tabs never draw outside their row, even for a frame mid-resize.
             // Only the tabs are clipped: clipping the whole row would cut
             // the "+" button's glass shadow into a hard-edged rectangle.
             .clipShape(RoundedRectangle(cornerRadius: theme.radius.medium, style: .continuous))
+            .background(
+                TabStripWindowHold(
+                    isEnabled: !dragsWindow && !windowState.isCommandPalettePresented,
+                    onRelease: { if draggingTabId != nil { endDrag() } }
+                )
+            )
 
             if !hiddenTabs.isEmpty {
                 overflowButton(hiddenTabs: hiddenTabs)
@@ -310,7 +345,7 @@ struct ChatTabStripView: View {
             }
 
             newTabButton
-                .padding(.leading, max(0, edgeSpacing - headerPadding))
+                .padding(.leading, max(0, Self.edgeGap - headerPadding))
         }
     }
 
@@ -360,15 +395,19 @@ struct ChatTabStripView: View {
 
     /// Distance between adjacent tab origins: tab width plus the separator
     /// slot laid out between neighbours.
-    private var slotPitch: CGFloat { maxTabWidth(stripWidth: lastStripWidth) + separatorSlot }
+    private var slotPitch: CGFloat { maxTabWidth(stripWidth: lastStripWidth) + Self.separatorWidth }
+
+    /// A lone tab stands in for the title bar it covers: dragging it
+    /// moves the window (there is nothing to reorder).
+    private var dragsWindow: Bool {
+        windowState.stripTabs.count == 1 && !windowState.chatPage.isAllChats
+    }
 
     /// Cumulative pitch already absorbed by live swaps during this drag.
     @State private var swappedDistance: CGFloat = 0
 
     private func handleDragChanged(_ id: UUID, translation: CGFloat) {
-        // A lone tab stands in for the title bar it covers: dragging it
-        // moves the window (there is nothing to reorder).
-        if windowState.stripTabs.count == 1, !windowState.chatPage.isAllChats {
+        if dragsWindow {
             WindowDragArea.moveWindow(with: NSApp.currentEvent)
             return
         }
@@ -379,24 +418,26 @@ struct ChatTabStripView: View {
             swappedDistance = 0
             windowState.selectTab(id: id)
         }
-        // Slots are strip positions (what the user sees); `moveStripTab`
-        // takes the same coordinate.
-        let scoped = windowState.stripTabs
-        guard var index = scoped.firstIndex(where: { $0.id == id }) else { return }
-        let last = scoped.count - 1
+        // Slots are the tabs on screen. With tabs folded into the overflow
+        // menu, the active tab can sit in the last slot while its place in
+        // `stripTabs` lies further on, so each swap targets the neighbor's
+        // place there.
+        let shown = visibleTabs(stripWidth: lastStripWidth).map(\.id)
+        guard var index = shown.firstIndex(of: id) else { return }
+        let last = shown.count - 1
         // `translation` is cumulative from the press; subtract the slots
         // already swapped so the chip stays glued to the pointer. Each
         // crossing of a neighbour's midpoint swaps one slot and re-bases.
         var offset = translation - swappedDistance
         while offset > slotPitch / 2, index < last {
             index += 1
-            move(id, to: index)
+            move(id, onto: shown[index])
             swappedDistance += slotPitch
             offset -= slotPitch
         }
         while offset < -slotPitch / 2, index > 0 {
             index -= 1
-            move(id, to: index)
+            move(id, onto: shown[index])
             swappedDistance -= slotPitch
             offset += slotPitch
         }
@@ -406,7 +447,8 @@ struct ChatTabStripView: View {
         dragOffset = offset
     }
 
-    private func move(_ id: UUID, to index: Int) {
+    private func move(_ id: UUID, onto neighbor: UUID) {
+        guard let index = windowState.stripTabs.firstIndex(where: { $0.id == neighbor }) else { return }
         withAnimation(theme.motion.quick) {
             windowState.moveStripTab(id: id, to: index)
         }
@@ -421,10 +463,9 @@ struct ChatTabStripView: View {
     }
 
     private func separator(hidden: Bool) -> some View {
-        Rectangle()
-            .fill(hidden ? Color.clear : theme.border.subtle)
-            .frame(width: NativeComponentInspectionStyle.metric(43, "borderWidth", 1, theme), height: 14)
-            .frame(width: separatorSlot)
+        ThemeHairlineDivider(axis: .vertical, color: hidden ? .clear : theme.border.default)
+            .frame(height: 14)
+            .frame(width: Self.separatorWidth)
     }
 
     /// Tabs that don't fit at the floor width, as a native menu. Picking
@@ -436,7 +477,7 @@ struct ChatTabStripView: View {
             .buttonStyle(TabHoverCapsuleButtonStyle(theme: theme))
     }
     private func overflowLabel(_ hiddenTabs: [ChatTab]) -> some View {
-            HStack(spacing: theme.catalogLayoutMetric("component.library.43.elements.layout.chatTabStripView.overflowLabel.horizontalGap", inheriting: NativeComponentInspectionStyle.metric(43, "gap", theme.space.s2, theme))) {
+            HStack(spacing: theme.catalogLayoutMetric("component.library.43.elements.layout.chatTabStripView.overflowLabel.horizontalGap", inheriting: theme.space.s4)) {
                 Image(systemName: "chevron.down")
                     .glyphSize(.tiny, weight: .bold)
                 Text(verbatim: "\(hiddenTabs.count)")
@@ -445,8 +486,8 @@ struct ChatTabStripView: View {
             .foregroundColor(theme.text.secondary)
             // Wide enough that the capsule highlight reads as a pill, not a
             // squeezed circle around the chevron and count.
-            .padding(.horizontal, theme.catalogLayoutMetric("component.library.43.elements.layout.chatTabStripView.overflowLabel.paddingX", inheriting: NativeComponentInspectionStyle.metric(43, "padding", theme.space.s8, theme))).catalogLayoutTarget("component.library.43.elements.layout.chatTabStripView.overflowLabel.paddingX")
-            .frame(height: NativeComponentInspectionStyle.metric(43, "height", 22, theme))
+            .padding(.horizontal, theme.catalogLayoutMetric("component.library.43.elements.layout.chatTabStripView.overflowLabel.paddingX", inheriting: theme.space.s8)).catalogLayoutTarget("component.library.43.elements.layout.chatTabStripView.overflowLabel.paddingX")
+            .frame(height: Self.overflowButtonHeight)
             .fixedSize(horizontal: true, vertical: false)
             .contentShape(Capsule())
     }
@@ -550,8 +591,6 @@ private struct ChatTabItemView: View {
     private static let closeButtonSize: CGFloat = 15
     /// Gap between the tab's trailing edge and its ×.
     private static let closeInset: CGFloat = 5
-    /// Horizontal inset of the avatar + title.
-    private static let contentInset: CGFloat = 6
     /// From this width the active tab names its agent beside the title.
     private static let agentNameMinWidth: CGFloat = 200
 
@@ -678,7 +717,7 @@ private struct ChatTabItemView: View {
                 .accessibilityLabel(Text(verbatim: "\(title), \(avatarName)"))
                 .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { onSelect() }
-                .padding(.leading, isCompact ? 0 : theme.catalogLayoutMetric("component.library.43.elements.layout.chatTabChip.identityInset", inheriting: NativeComponentInspectionStyle.metric(43, "padding", Self.contentInset, theme))).catalogLayoutTarget("component.library.43.elements.layout.chatTabChip.identityInset")
+                .padding(.leading, isCompact ? 0 : theme.catalogLayoutMetric("component.library.43.elements.layout.chatTabChip.identityInset", inheriting: theme.space.s6)).catalogLayoutTarget("component.library.43.elements.layout.chatTabChip.identityInset")
                 .padding(.trailing, isCompact ? 0 : Self.closeInset + Self.closeButtonSize + Self.closeInset)
 
             if canClose, !isCompact {
@@ -716,7 +755,7 @@ private struct ChatTabItemView: View {
     }
 
     private var identity: some View {
-        HStack(spacing: theme.catalogLayoutMetric("component.library.43.elements.layout.chatTabItemView.identity.horizontalGap", inheriting: NativeComponentInspectionStyle.metric(43, "gap", theme.space.s6, theme))) {
+        HStack(spacing: theme.catalogLayoutMetric("component.library.43.elements.layout.chatTabItemView.identity.horizontalGap", inheriting: theme.space.s4)) {
             if isCompact, canClose, isHovered {
                 // No room for both: the × takes the avatar's slot on hover.
                 closeButton
@@ -785,18 +824,14 @@ private struct ChatTabItemView: View {
     /// selected segment), `surface.hover` on hover, nothing at rest.
     private var pillFill: Color {
         if isActive { return theme.surface.selected }
-        return isHovered ? theme.surface.hover : theme.assignedColor("component.library.43.background", fallback: .clear)
+        return isHovered ? theme.surface.hover : .clear
     }
 
     private var marksActive: Bool { isActive && !theme.isDark }
 
-    private var pillStroke: Color {
-        marksActive ? theme.selectionBorder : theme.assignedColor("component.library.43.border", fallback: .clear)
-    }
+    private var pillStroke: Color { marksActive ? theme.selectionBorder : .clear }
 
-    private var pillStrokeWidth: CGFloat {
-        marksActive ? theme.selectionStroke : theme.assignedMetric("component.library.43.borderWidth", fallback: 0)
-    }
+    private var pillStrokeWidth: CGFloat { marksActive ? theme.selectionStroke : 0 }
 
     var body: some View {
         chipContent
@@ -1165,6 +1200,145 @@ struct WindowDragArea: NSViewRepresentable {
             } else {
                 window?.performDrag(with: event)
             }
+        }
+    }
+}
+
+/// Keeps the window still while the pointer is over tabs that can be
+/// dragged into a new order. The strip lies in the title bar, and there
+/// the window server takes a press for a window move before the app sees
+/// the mouse-down, whatever `mouseDownCanMoveWindow` says. So the window
+/// stops being movable ahead of the press, as the pointer arrives, and
+/// stays that way until the button is up.
+private struct TabStripWindowHold: NSViewRepresentable {
+    let isEnabled: Bool
+    /// The button came up after a press on the tabs.
+    let onRelease: () -> Void
+
+    func makeNSView(context: Context) -> TabStripWindowHoldView { TabStripWindowHoldView() }
+
+    func updateNSView(_ view: TabStripWindowHoldView, context: Context) {
+        view.onRelease = onRelease
+        view.isEnabled = isEnabled
+        view.refresh()
+    }
+
+    static func dismantleNSView(_ view: TabStripWindowHoldView, coordinator: ()) {
+        view.detach()
+    }
+}
+
+final class TabStripWindowHoldView: NSView {
+    var isEnabled = false
+    var onRelease: (() -> Void)?
+    /// Where the pointer is, in window coordinates.
+    var pointerLocation: (NSWindow) -> NSPoint = { $0.mouseLocationOutsideOfEventStream }
+    var isButtonDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
+
+    private weak var heldWindow: NSWindow?
+    private var isPressed = false
+    // `nonisolated(unsafe)`: deinit is nonisolated and only removes the
+    // monitor; all writes happen on the main thread.
+    nonisolated(unsafe) private var monitor: Any?
+
+    init() {
+        super.init(frame: .zero)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self, userInfo: nil))
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow !== window { detach() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, monitor == nil else { return }
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .mouseMoved]
+        monitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] incoming in
+            // Local monitors are delivered on the main thread.
+            nonisolated(unsafe) let event = incoming
+            MainActor.assumeIsolated { self?.observe(event) }
+            return incoming
+        }
+        refresh()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        refresh()
+    }
+
+    override func mouseEntered(with event: NSEvent) { refresh() }
+    override func mouseExited(with event: NSEvent) { refresh() }
+    override func mouseMoved(with event: NSEvent) { refresh() }
+
+    func detach() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        isPressed = false
+        hold(false)
+    }
+
+    func observe(_ event: NSEvent) {
+        guard let window, event.window === window else { return }
+        switch event.type {
+        case .leftMouseDown:
+            isPressed = heldWindow != nil && contains(event.locationInWindow)
+        case .leftMouseUp:
+            guard isPressed else { return }
+            isPressed = false
+            settle(pointer: event.locationInWindow, in: window)
+            // After the gesture has had its own chance to finish.
+            DispatchQueue.main.async { [weak self] in self?.onRelease?() }
+        default:
+            isPressed = false
+            settle(pointer: event.locationInWindow, in: window)
+        }
+    }
+
+    func refresh() {
+        guard let window else { return }
+        update(pointer: pointerLocation(window))
+    }
+
+    private func contains(_ point: NSPoint) -> Bool {
+        bounds.contains(convert(point, from: nil))
+    }
+
+    private func update(pointer: NSPoint) {
+        guard let window else { return }
+        // While the button is down the window stays as it was at the
+        // press: held for a tab drag, free for a press that began
+        // elsewhere (moving the window, selecting text).
+        guard !isButtonDown() else { return }
+        isPressed = false
+        settle(pointer: pointer, in: window)
+    }
+
+    private func settle(pointer: NSPoint, in window: NSWindow) {
+        hold(isEnabled && !window.styleMask.contains(.fullScreen) && contains(pointer))
+    }
+
+    private func hold(_ holds: Bool) {
+        if holds {
+            guard heldWindow == nil, let window, window.isMovable else { return }
+            window.isMovable = false
+            heldWindow = window
+        } else if let held = heldWindow {
+            held.isMovable = true
+            heldWindow = nil
         }
     }
 }

@@ -262,7 +262,9 @@ blocks (Todo / Done) and prompt cards share one column:
   each re-applies the alignment.
 - The tab strip starts at the content column's leading edge (rail plus
   docked sidebar) and stops before a docked context column, never under
-  the toolbar buttons. Empty space in the strip drags the window.
+  the toolbar buttons. Empty space in the strip drags the window. While
+  the pointer is over two or more tabs the window is held still
+  (`TabStripWindowHoldView`), so a drag there reorders tabs.
 
 ## Tabs
 
@@ -285,7 +287,8 @@ remembered across launches by `ChatTabLayoutStore`.
   shrink together as more open; below 112 the extra tabs fold into an
   overflow menu, and the active tab always stays visible.
 - A tab shows the agent's avatar in its own color, the title, and a × at
-  the trailing edge. The active tab is a `surface.selected` pill and, from
+  the trailing edge. Inactive tabs are flat, with hairlines between them.
+  The active tab is a `surface.selected` pill and, from
   200 points wide, names its agent beside the title. The × shows on the
   active tab while others are open, and on hover.
 - + follows the last tab. Clicking a tab switches to it, dragging reorders
@@ -308,7 +311,8 @@ calls the sidebar, rail and menus use.
 
 - A card up to 600 points wide on `settingsChrome(.overlay)` over
   `theme.scrim`: search field, grouped results up to 400 points tall, and a
-  footer with the keys.
+  footer with the keys. Only the highlighted row has a surface
+  (`settingsChrome(.selected)`).
 - Before typing: the other open tabs, most recent first (so ⌘K then Return
   goes back to the previous chat), recent chats, and suggested commands.
 - Typing ranks chats by title, then agent name, ignoring case, accents and

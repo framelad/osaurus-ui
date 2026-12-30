@@ -7,6 +7,7 @@
 //  palette lands on that chat from any destination.
 //
 
+import AppKit
 import Foundation
 import Testing
 
@@ -294,5 +295,58 @@ struct ChatTabStripNavigationTests {
             #expect(window.mainSurface == .chat)
             #expect(request.query == "budget")
         }
+    }
+
+    @Test func windowHoldsStillWhileThePointerIsOverTabs() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: -4000, y: -4000, width: 600, height: 400),
+            styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let hold = TabStripWindowHoldView()
+        var pointer = NSPoint(x: 500, y: 100)
+        var buttonDown = false
+        hold.pointerLocation = { _ in pointer }
+        hold.isButtonDown = { buttonDown }
+        hold.isEnabled = true
+        hold.frame = NSRect(x: 100, y: 360, width: 300, height: 28)
+        window.contentView?.addSubview(hold)
+        func send(_ type: NSEvent.EventType, _ point: NSPoint) throws {
+            pointer = point
+            hold.observe(try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)))
+        }
+        let over = NSPoint(x: 200, y: 370)
+        let away = NSPoint(x: 500, y: 100)
+        #expect(window.isMovable)
+
+        try send(.mouseMoved, over)
+        #expect(!window.isMovable, "held before the press")
+        buttonDown = true
+        try send(.leftMouseDown, over)
+        pointer = away
+        hold.refresh()
+        #expect(!window.isMovable, "held for the whole drag")
+        buttonDown = false
+        try send(.leftMouseUp, away)
+        #expect(window.isMovable)
+
+        buttonDown = true
+        pointer = over
+        hold.refresh()
+        #expect(window.isMovable, "a press that began elsewhere keeps moving the window")
+        buttonDown = false
+
+        hold.refresh()
+        #expect(!window.isMovable)
+        hold.isEnabled = false
+        hold.refresh()
+        #expect(window.isMovable)
+        hold.isEnabled = true
+        hold.refresh()
+        #expect(!window.isMovable)
+        hold.removeFromSuperview()
+        #expect(window.isMovable, "leaving the window lets go")
     }
 }
