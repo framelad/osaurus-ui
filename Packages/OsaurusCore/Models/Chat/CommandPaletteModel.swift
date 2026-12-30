@@ -79,6 +79,8 @@ enum CommandPaletteModel {
     static let messageLimitAheadOfCommands = 4
     /// Shorter queries match too many messages to be worth a scan.
     static let minimumMessageQueryLength = 2
+    /// The score of a query whose every word starts a word of the text.
+    private static let wordStartScore = 80
 
     static func normalized(_ query: String) -> String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -135,18 +137,31 @@ enum CommandPaletteModel {
         }
 
         // The better match leads, so Return runs "New Tab" when that is
-        // what was typed. Chats win a tie. Message matches arrive later
-        // and never go above the leading match.
+        // what was typed. Chats win a tie. Commands keep the lead over
+        // message matches only when the query names one of them.
         var sections: [Section]
-        if let command = rankedCommands.first?.score, command > (rankedChats.first?.score ?? Int.min) {
+        if let command = rankedCommands.first?.score, command > (rankedChats.first?.score ?? Int.min),
+            messages.isEmpty || rankedCommands.contains(where: { names(needle, $0.command) })
+        {
             sections = [commandSection, chatSection, messageSection(limit: messageLimit)]
         } else {
-            // Chats lead, so the ones found by their messages come next.
+            // Otherwise every chat found comes ahead of the commands.
             let limit = rankedCommands.isEmpty ? messageLimit : messageLimitAheadOfCommands
             sections = [chatSection, messageSection(limit: limit), commandSection]
         }
         sections.append(Section(kind: .more, items: [.searchAllChats(query)]))
         return sections.filter { !$0.items.isEmpty }
+    }
+
+    /// Whether message matches still on their way may take the lead from
+    /// a command the query only loosely matches. Return waits for them,
+    /// so it doesn't depend on how fast it was pressed.
+    static func awaitsMessages(chats: [Chat], commands: [Command], query: String) -> Bool {
+        guard searchesMessages(query),
+            case .command = sections(chats: chats, commands: commands, query: query).first?.items.first
+        else { return false }
+        let needle = Needle(normalized(query))
+        return !commands.contains { names(needle, $0) }
     }
 
     /// Before typing: the other open tabs, most recent first, so ⌘K then
@@ -216,6 +231,13 @@ enum CommandPaletteModel {
         return keyword.map { 30 + $0 / 10 }
     }
 
+    /// Whether the query names `command`: each of its words starts a word
+    /// of the title, or it spells out one of the keywords.
+    private static func names(_ needle: Needle, _ command: Command) -> Bool {
+        if let score = score(needle, folded: fold(command.title)), score >= wordStartScore { return true }
+        return command.keywords.contains { fold($0) == needle.text }
+    }
+
     /// How well `query` matches `text`, higher is better; nil for no match.
     static func score(_ query: String, in text: String) -> Int? {
         let query = normalized(query)
@@ -229,7 +251,7 @@ enum CommandPaletteModel {
         if text.hasPrefix(needle.text) { return 90 }
         let textWords = words(in: text)
         let startsWord = { (word: String) in textWords.contains { $0.hasPrefix(word) } }
-        if needle.words.allSatisfy(startsWord) { return 80 }
+        if needle.words.allSatisfy(startsWord) { return wordStartScore }
         if text.contains(needle.text) { return 70 }
         if needle.words.allSatisfy({ text.contains($0) }) { return 60 }
         guard allowsAbbreviations, needle.words.count == 1, needle.text.count >= 2 else { return nil }

@@ -151,7 +151,7 @@ struct CommandPaletteModelTests {
         #expect(titles(alone, .messages).count == Model.messageLimit)
     }
 
-    @Test func aCommandThatLeadsStaysAheadOfMessageMatches() {
+    @Test func aNamedCommandStaysAheadOfMessageMatches() {
         let body = chat("March notes")
         let commands = [Model.Command(id: "s", title: "Settings")]
         let sections = Model.sections(chats: [body], commands: commands, query: "sett", messageMatches: [body.id])
@@ -159,6 +159,33 @@ struct CommandPaletteModelTests {
         let mixed = Model.sections(
             chats: [body, chat("Resetting plans")], commands: commands, query: "sett", messageMatches: [body.id])
         #expect(mixed.map(\.kind) == [.commands, .chats, .messages, .more])
+        #expect(!Model.awaitsMessages(chats: [body], commands: commands, query: "sett"))
+
+        let alias = [Model.Command(id: "h", title: "Spaces", keywords: ["home"])]
+        let named = Model.sections(chats: [body], commands: alias, query: "Home", messageMatches: [body.id])
+        #expect(named.map(\.kind) == [.commands, .messages, .more])
+    }
+
+    @Test func messageMatchesComeAheadOfLooselyMatchedCommands() {
+        let body = chat("March notes", agent: "Writer")
+        let commands = [
+            Model.Command(id: "h", title: "Spaces", keywords: ["go to"]),
+            Model.Command(id: "c", title: "Close Tab"),
+        ]
+        // A keyword, the middle of a word, and an abbreviation.
+        for query in ["to", "lose", "clse"] {
+            let before = Model.sections(chats: [body], commands: commands, query: query)
+            #expect(before.map(\.kind) == [.commands, .more], "\(query)")
+            #expect(Model.awaitsMessages(chats: [body], commands: commands, query: query), "\(query)")
+            let after = Model.sections(chats: [body], commands: commands, query: query, messageMatches: [body.id])
+            #expect(after.map(\.kind) == [.messages, .commands, .more], "\(query)")
+        }
+        let mixed = Model.sections(
+            chats: [body, chat("Notes", agent: "Loser")], commands: commands, query: "lose",
+            messageMatches: [body.id])
+        #expect(mixed.map(\.kind) == [.chats, .messages, .commands, .more])
+        #expect(!Model.awaitsMessages(chats: [body], commands: commands, query: "march"))
+        #expect(!Model.awaitsMessages(chats: [body], commands: commands, query: ""))
     }
 
     @Test func noMatchStillOffersAllChats() {

@@ -41,6 +41,8 @@ final class CommandPaletteController: ObservableObject {
     private var chats: [CommandPaletteModel.Chat] = []
     private var messageMatches: Set<UUID> = []
     private var searchTask: Task<Void, Never>?
+    /// Return was pressed while message matches could still take the lead.
+    private var opensWhenSearched = false
     private var lastPointer = NSEvent.mouseLocation
 
     private weak var windowState: ChatWindowState?
@@ -89,6 +91,7 @@ final class CommandPaletteController: ObservableObject {
 
     func stop() {
         searchTask?.cancel()
+        opensWhenSearched = false
         focusTask?.cancel()
         searchTask = nil
         focusTask = nil
@@ -156,6 +159,7 @@ final class CommandPaletteController: ObservableObject {
     private func scheduleMessageSearch() {
         searchTask?.cancel()
         searchTask = nil
+        opensWhenSearched = false
         let text = CommandPaletteModel.normalized(query)
         guard CommandPaletteModel.searchesMessages(text) else {
             isSearchingMessages = false
@@ -172,6 +176,10 @@ final class CommandPaletteController: ObservableObject {
             self.refresh()
             // Matches landing above a picked command push it down.
             if self.pickedId != nil { self.scrollRequest &+= 1 }
+            if self.opensWhenSearched {
+                self.opensWhenSearched = false
+                self.openHighlighted()
+            }
         }
     }
 
@@ -188,12 +196,19 @@ final class CommandPaletteController: ObservableObject {
     }
 
     func move(by offset: Int) {
+        opensWhenSearched = false
         highlightedId = CommandPaletteModel.moved(highlightedId, by: offset, in: items)
         pickedId = highlightedId
         scrollRequest &+= 1
     }
 
     func openHighlighted() {
+        if isSearchingMessages, pickedId == nil,
+            CommandPaletteModel.awaitsMessages(chats: chats, commands: commands, query: query)
+        {
+            opensWhenSearched = true
+            return
+        }
         guard let item = items.first(where: { $0.id == highlightedId }) else { return }
         open(item)
     }

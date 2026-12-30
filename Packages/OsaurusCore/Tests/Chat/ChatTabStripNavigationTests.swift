@@ -274,6 +274,44 @@ struct ChatTabStripNavigationTests {
         }
     }
 
+    @Test func earlyReturnWaitsForMessagesOverALooseCommand() async throws {
+        try await ChatHistoryTestStorage.run {
+            let agent = makeAgent()
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { Task { _ = await AgentManager.shared.delete(id: agent.id) } }
+            defer { window.cleanup() }
+            // The middle of a word in "New chat with <agent>".
+            let word = String(agent.name.suffix(5)).lowercased()
+            let data = ChatSessionData(
+                id: UUID(),
+                title: "Unrelated title",
+                turns: [ChatTurnData(role: .user, content: "about \(word) here")],
+                agentId: Agent.defaultId
+            )
+            ChatSessionsManager.shared.save(data)
+            defer { ChatSessionsManager.shared.delete(id: data.id) }
+            for _ in 0 ..< 100 {
+                if await ChatSessionStore.sessionIds(withContentContaining: word).contains(data.id) { break }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+
+            window.showCommandPalette()
+            let controller = CommandPaletteController()
+            controller.start(in: window, window: nil)
+            defer { controller.stop() }
+
+            controller.query = word
+            #expect(controller.sections.first?.kind == .commands)
+            controller.openHighlighted()
+            #expect(window.isCommandPalettePresented, "Return waits for the message search")
+            for _ in 0 ..< 250 where window.isCommandPalettePresented {
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            #expect(!window.isCommandPalettePresented)
+            #expect(window.session.sessionId == data.id)
+        }
+    }
+
     @Test func commandsNavigate() async throws {
         try await ChatHistoryTestStorage.run {
             let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)

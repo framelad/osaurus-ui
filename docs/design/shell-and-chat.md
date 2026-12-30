@@ -322,8 +322,11 @@ calls the sidebar, rail and menus use.
   open, then pinned, then newest chats. Commands (navigation, tab and view
   actions, a new chat with each agent) lead only when they match better.
   Chats whose messages match follow the title matches, ahead of commands
-  (at most four there). When commands lead, message matches come after
-  both, so a late match never takes Return from the leading row. Last is
+  (at most four there). Commands stay ahead of message matches only when
+  they lead and the query names one: each word starts a word of its title,
+  or the query is one of its keywords. When only loosely matched commands
+  lead, Return waits for the message search, so its result doesn't depend
+  on timing. Last is
   `Search messages for "<query>"`, which opens All chats. Archived chats
   are left out.
 - Picking a chat switches to its tab, or opens it in a new tab (reusing an
