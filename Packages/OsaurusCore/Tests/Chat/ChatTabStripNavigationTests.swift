@@ -1,0 +1,227 @@
+//
+//  ChatTabStripNavigationTests.swift
+//  OsaurusCoreTests
+//
+//  What the tab strip and the ⌘K palette do to a chat window: one strip
+//  across agents, closing hands over to the neighbor, and a pick in the
+//  palette lands on that chat from any destination.
+//
+
+import Foundation
+import Testing
+
+@testable import OsaurusCore
+
+@Suite(.serialized)
+@MainActor
+struct ChatTabStripNavigationTests {
+
+    private func makeAgent() -> Agent {
+        let agent = Agent(name: "Strip-\(UUID().uuidString.prefix(6))")
+        AgentManager.shared.add(agent)
+        return agent
+    }
+
+    private func fill(_ window: ChatWindowState, _ text: String) -> UUID {
+        window.session.turns.append(ChatTurn(role: .user, content: text))
+        return window.activeTabId
+    }
+
+    private func stored(_ title: String) -> ChatSessionData {
+        let data = ChatSessionData(
+            id: UUID(),
+            title: title,
+            turns: [ChatTurnData(role: .user, content: "\(title) question")],
+            agentId: Agent.defaultId
+        )
+        ChatSessionsManager.shared.save(data)
+        return data
+    }
+
+    // MARK: Strip
+
+    @Test func stripSpansAgents_andClosingPicksTheNeighbor() async throws {
+        try await ChatHistoryTestStorage.run {
+            let agent = makeAgent()
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { Task { _ = await AgentManager.shared.delete(id: agent.id) } }
+            defer { window.cleanup() }
+
+            let first = fill(window, "first")
+            #expect(!window.availableWindowShortcuts.contains(.showNextTab))
+            window.newTab(agentId: agent.id)
+            let second = fill(window, "second")
+            window.newTab(agentId: Agent.defaultId)
+            let third = fill(window, "third")
+            #expect(window.stripTabs.map(\.id) == [first, second, third])
+            #expect(window.availableWindowShortcuts.contains(.showNextTab))
+
+            window.selectTab(atStripIndex: 1)
+            #expect(window.activeTabId == second)
+            #expect(window.closeActiveTabIfPossible())
+            #expect(window.activeTabId == third)
+            #expect(window.activeScope == .local(Agent.defaultId))
+
+            window.moveStripTab(id: third, to: 0)
+            #expect(window.stripTabs.map(\.id) == [third, first])
+        }
+    }
+
+    @Test func closingABlankTabBesideAnotherAgentsTabGoesThere() async throws {
+        try await ChatHistoryTestStorage.run {
+            let agent = makeAgent()
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { Task { _ = await AgentManager.shared.delete(id: agent.id) } }
+            defer { window.cleanup() }
+
+            let first = fill(window, "first")
+            window.newTab(agentId: agent.id)
+            #expect(window.closeActiveTabIfPossible(), "another agent's tab is still open")
+            #expect(window.activeTabId == first)
+            #expect(window.tabs.count == 1)
+        }
+    }
+
+    @Test func closeOthersKeepsTheChosenTab() async throws {
+        try await ChatHistoryTestStorage.run {
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { window.cleanup() }
+            let first = fill(window, "first")
+            window.openNewTab()
+            _ = fill(window, "second")
+            window.openNewTab()
+            _ = fill(window, "third")
+            window.closeOtherStripTabs(keeping: first)
+            #expect(window.tabs.map(\.id) == [first])
+            #expect(window.activeTabId == first)
+        }
+    }
+
+    @Test func stripShowsOnChatOnly_andNewTabLeavesAllChats() async throws {
+        try await ChatHistoryTestStorage.run {
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { window.cleanup() }
+            #expect(window.showsTabStrip)
+            window.showAllChats()
+            #expect(window.showsTabStrip)
+            window.openNewTab()
+            #expect(window.chatPage == .conversation)
+            window.showMainSurface(.insights)
+            #expect(!window.showsTabStrip)
+        }
+    }
+
+    // MARK: Palette
+
+    @Test func paletteOpensASavedChatInItsOwnTab() async throws {
+        try await ChatHistoryTestStorage.run {
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { window.cleanup() }
+            let saved = stored("Palette target")
+            defer { ChatSessionsManager.shared.delete(id: saved.id) }
+            let before = fill(window, "working here")
+
+            window.showMainSurface(.insights)
+            #expect(window.availableWindowShortcuts.contains(.commandPalette))
+            window.toggleCommandPalette()
+            #expect(window.isCommandPalettePresented)
+
+            let listed = window.commandPaletteChats(saved: [saved]).chats
+            #expect(listed.contains { $0.id == saved.id && !$0.isOpen })
+            #expect(listed.contains { $0.isOpen && !$0.isCurrent }, "a covered chat can be switched to")
+
+            window.openChatFromCommandPalette(id: saved.id)
+            #expect(!window.isCommandPalettePresented)
+            #expect(window.mainSurface == .chat)
+            #expect(window.session.sessionId == saved.id)
+            #expect(window.tabs.count == 2)
+            #expect(window.tabs.contains { $0.id == before })
+
+            let opened = window.activeTabId
+            window.selectTab(id: before)
+            window.openChatFromCommandPalette(id: saved.id)
+            #expect(window.activeTabId == opened, "an open chat is focused, not opened twice")
+            #expect(window.tabs.count == 2)
+        }
+    }
+
+    @Test func paletteReusesABlankTabFromAnotherDestination() async throws {
+        try await ChatHistoryTestStorage.run {
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { window.cleanup() }
+            let saved = stored("From Insights")
+            defer { ChatSessionsManager.shared.delete(id: saved.id) }
+            window.showMainSurface(.insights)
+            window.openChatFromCommandPalette(id: saved.id)
+            #expect(window.mainSurface == .chat)
+            #expect(window.session.sessionId == saved.id)
+            #expect(window.tabs.count == 1)
+        }
+    }
+
+    @Test func paletteLeavesOutArchivedAndBlankChats() async throws {
+        try await ChatHistoryTestStorage.run {
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { window.cleanup() }
+            let archived = ChatSessionData(title: "Old", agentId: Agent.defaultId, archived: true)
+            #expect(window.commandPaletteChats(saved: [archived]).chats.isEmpty)
+        }
+    }
+
+    @Test func controllerFiltersMovesAndOpens() async throws {
+        try await ChatHistoryTestStorage.run {
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { window.cleanup() }
+            let marker = "Zq\(UUID().uuidString.prefix(8))"
+            let one = stored("\(marker) one")
+            let two = stored("\(marker) two")
+            defer {
+                ChatSessionsManager.shared.delete(id: one.id)
+                ChatSessionsManager.shared.delete(id: two.id)
+            }
+
+            window.showCommandPalette()
+            let controller = CommandPaletteController()
+            controller.start(in: window, window: nil)
+            defer { controller.stop() }
+            #expect(window.commandPalette === controller)
+
+            controller.query = marker
+            let items = controller.items
+            #expect(items.count == 3, "two chats and the All chats search")
+            #expect(controller.highlightedId == items.first?.id)
+            controller.move(by: 1)
+            #expect(controller.highlightedId == items[1].id)
+            guard items.count == 3, case .chat(let chosen) = items[1] else {
+                Issue.record("expected a chat")
+                return
+            }
+            controller.openHighlighted()
+            #expect(window.session.sessionId == chosen.id)
+            #expect(!window.isCommandPalettePresented)
+        }
+    }
+
+    @Test func commandsNavigate() async throws {
+        try await ChatHistoryTestStorage.run {
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { window.cleanup() }
+            let actions = window.commandPaletteActions()
+            #expect(Set(actions.map(\.command.id)).count == actions.count)
+            #expect(!actions.contains { $0.command.id == "go.chat" }, "already on Chat")
+            let insights = try #require(actions.first { $0.command.id == "go.insights" })
+            window.showCommandPalette()
+            window.runCommandPaletteAction(insights)
+            #expect(window.mainSurface == .insights)
+            #expect(!window.isCommandPalettePresented)
+
+            window.searchAllChatsFromCommandPalette("budget")
+            guard case .allChats(let request) = window.chatPage else {
+                Issue.record("expected All chats")
+                return
+            }
+            #expect(window.mainSurface == .chat)
+            #expect(request.query == "budget")
+        }
+    }
+}

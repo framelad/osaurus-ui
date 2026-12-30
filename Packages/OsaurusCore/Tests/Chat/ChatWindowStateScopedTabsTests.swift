@@ -2,9 +2,11 @@
 //  ChatWindowStateScopedTabsTests.swift
 //  osaurusTests
 //
-//  The tab strip is scoped per agent: `scopedTabs` shows only the active
-//  agent's tabs, tab navigation (adjacent / close / move) stays inside that
-//  scope, picking an agent in the sidebar focuses its existing tabs (the
+//  Tabs are grouped per agent: `scopedTabs` holds only the active
+//  agent's tabs, `closeTab` and `moveTab` stay inside that scope (the
+//  strip's own navigation across agents is in
+//  `ChatTabStripNavigationTests`), picking an agent in the sidebar
+//  focuses its existing tabs (the
 //  one awaiting input first, then the most recently used) and drops a blank
 //  tab left behind, and background runs from the `BackgroundTaskManager`
 //  registry attach as non-activating tabs of their agent — closing such a
@@ -154,7 +156,7 @@ struct ChatWindowStateScopedTabsTests {
 
     // MARK: Navigation within scope
 
-    @Test func selectAdjacentTab_cyclesWithinTheActiveAgentOnly() async throws {
+    @Test func selectAdjacentTab_cyclesThroughEveryAgentsTabs() async throws {
         try await ChatHistoryTestStorage.run {
             let agentB = makeAgent("B")
             let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
@@ -172,11 +174,14 @@ struct ChatWindowStateScopedTabsTests {
             #expect(window.scopedTabs.map(\.id) == [d1, d2])
 
             window.selectAdjacentTab(offset: 1)
-            #expect(window.activeTabId == d1, "wraps within Default's tabs, skipping B")
+            #expect(window.activeTabId == d1, "wraps to the first tab of the strip")
+            window.selectAdjacentTab(offset: 1)
+            #expect(window.activeTabId == b1, "the strip crosses agents")
+            #expect(window.activeScope == .local(agentB.id))
+            window.selectAdjacentTab(offset: -1)
+            #expect(window.activeTabId == d1)
             window.selectAdjacentTab(offset: -1)
             #expect(window.activeTabId == d2)
-            window.selectAdjacentTab(offset: 1)
-            #expect(window.activeTabId == d1)
         }
     }
 

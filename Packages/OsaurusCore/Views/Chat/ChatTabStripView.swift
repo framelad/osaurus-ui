@@ -2,14 +2,12 @@
 //  ChatTabStripView.swift
 //  osaurus
 //
-//  Tab strip for chat windows, hosted in the toolbar's centered slot (the
-//  space the agent pill vacated when it moved into the sidebar) and in the
-//  themed full-screen header. Follows Safari's compact-tab grammar in the
-//  sidebar lens bar's palette: one recessed rounded track holds equal-width
-//  tabs with centered titles, the active tab is an accent-tinted pill, and
-//  inactive tabs are flat labels separated by hairline dividers that hide
-//  next to the active/hovered tab. "+" and the overflow menu sit outside
-//  the track.
+//  Tab strip for chat windows, hosted in the title bar over the content
+//  column. Every open chat of the window is a tab, whichever agent it is
+//  with: equal-width tabs from the leading edge, each with its agent's
+//  avatar, its title and a trailing ×. The active tab is a filled pill;
+//  inactive tabs are flat labels separated by hairlines that hide next to
+//  the active or hovered tab. "+" and the overflow menu follow the last tab.
 //
 
 import AppKit
@@ -93,10 +91,11 @@ struct ChatTabStripView: View {
     /// LIVE value during a resize drag — reading the persisted defaults key
     /// here instead made the tabs lag the rail until the drag released.
     private var leadingInset: CGFloat {
+        let sidebar = windowState.sidebarColumnWidth
         let inset = Self.leadingInset(
-            sidebarWidth: windowState.sidebarColumnWidth,
+            sidebarWidth: sidebar > 0 ? ChatShellLayout.railWidth + sidebar : 0,
             chromeWidth: measuredChromeX ?? leadingChromeWidth)
-        return inset > 0 ? inset + edgeSpacing : 0
+        return inset + edgeSpacing
     }
 
     /// The one visual gap the strip keeps around its parts: from an open
@@ -115,7 +114,7 @@ struct ChatTabStripView: View {
         let inset = Self.trailingInset(
             inspectorWidth: windowState.inspectorColumnWidth,
             chromeWidth: measuredTrailingChrome ?? trailingChromeWidth)
-        return inset > 0 ? inset + edgeSpacing - headerPadding : 0
+        return inset > 0 ? inset + edgeSpacing : max(0, edgeSpacing - headerPadding)
     }
 
     var body: some View {
@@ -133,7 +132,7 @@ struct ChatTabStripView: View {
                 // ChatView remounts for the fresh session.
                 .animation(
                     theme.motion.quick,
-                    value: windowState.scopedTabs.map(\.id)
+                    value: windowState.stripTabs.map(\.id)
                 )
                 .frame(width: width, alignment: .leading)
                 .frame(height: Self.inspectionStripHeight(theme))
@@ -198,19 +197,15 @@ struct ChatTabStripView: View {
         min(frozenTabWidth ?? .infinity, fittedTabWidth(stripWidth: stripWidth))
     }
 
-    /// Per-tab width: the track's width shared equally (Safari), shrunk as
-    /// tabs multiply so the whole row (track + "+" button) always fits
-    /// inside the strip.
+    /// Per-tab width: capped while there is room, shared equally as tabs
+    /// multiply so the whole row (tabs + "+" button) always fits inside
+    /// the strip.
     private func fittedTabWidth(stripWidth: CGFloat) -> CGFloat {
         let visibleCount = visibleTabs(stripWidth: stripWidth).count
-        let count = CGFloat(max(visibleCount, 1))
-        let hasHidden = windowState.scopedTabs.count > visibleCount
-        let available = tabsBudget(stripWidth: stripWidth) - (count - 1) * separatorSlot
-            - (hasHidden ? overflowReserve : 0)
-        // Floor at the compact chip: below it a tab is unreadable, so tabs
-        // that would push under the floor drop into the overflow menu
-        // instead (see `visibleTabs`) — the row never exceeds the strip.
-        return max(Self.minTabWidth, available / count)
+        let hasHidden = windowState.stripTabs.count > visibleCount
+        let available = tabsBudget(stripWidth: stripWidth) - (hasHidden ? overflowReserve : 0)
+        return CGFloat(ChatTabStripLayout.tabWidth(
+            count: visibleCount, budget: Double(available), gap: Double(separatorSlot)))
     }
 
     /// Width left for tabs and their separators once the "+" button and
@@ -231,7 +226,7 @@ struct ChatTabStripView: View {
     static let separatorWidth: CGFloat = 4
 
     /// Narrowest chip: avatar only, no title.
-    static let minTabWidth: CGFloat = 56
+    static let minTabWidth = CGFloat(ChatTabStripLayout.minTabWidth)
     /// Lead-in gap plus the 28pt circle and its transparent padding.
     private static let plusButtonReserve: CGFloat = (edgeGap - headerButtonPadding) + 28 + 2 * headerButtonPadding
     private static let overflowButtonReserve: CGFloat = 40
@@ -259,16 +254,13 @@ struct ChatTabStripView: View {
     private var plusReserve: CGFloat { max(0, edgeSpacing - headerPadding) + NativeComponentInspectionStyle.metric(43, "height", 28, theme) + 2 * headerPadding }
     private var overflowReserve: CGFloat { max(Self.overflowButtonReserve, NativeComponentInspectionStyle.metric(43, "height", 22, theme) + 16) }
 
-    /// How many tabs fit at the floor width, keeping the active tab visible.
-    /// Only the active agent's tabs are candidates: the strip is scoped per
-    /// agent (other agents' tabs stay live but out of sight until selected).
+    /// How many tabs fit at a readable width, keeping the active tab visible.
     private func visibleTabs(stripWidth: CGFloat) -> [ChatTab] {
-        let tabs = windowState.scopedTabs
-        let fitsAll = tabsBudget(stripWidth: stripWidth) - CGFloat(tabs.count - 1) * separatorSlot
-            >= CGFloat(tabs.count) * Self.minTabWidth
-        if fitsAll { return tabs }
-        let budget = tabsBudget(stripWidth: stripWidth) - overflowReserve
-        let capacity = max(1, Int(budget / (Self.minTabWidth + separatorSlot)))
+        let tabs = windowState.stripTabs
+        let capacity = ChatTabStripLayout.capacity(
+            count: tabs.count, budget: Double(tabsBudget(stripWidth: stripWidth)),
+            gap: Double(separatorSlot), overflowReserve: Double(overflowReserve))
+        if capacity >= tabs.count { return tabs }
         var shown = Array(tabs.prefix(capacity))
         // The active tab always stays in the strip: swap it in for the last
         // visible slot when it would otherwise be folded away.
@@ -283,11 +275,8 @@ struct ChatTabStripView: View {
     private func tabsRow(stripWidth: CGFloat) -> some View {
         let shown = visibleTabs(stripWidth: stripWidth)
         let visibleIds = Set(shown.map(\.id))
-        let hiddenTabs = windowState.scopedTabs.filter { !visibleIds.contains($0.id) }
+        let hiddenTabs = windowState.stripTabs.filter { !visibleIds.contains($0.id) }
         let tabWidth = maxTabWidth(stripWidth: stripWidth)
-        // A lone tab reads as the window title; the recessed track only
-        // appears once there are tabs to group.
-        let showsTrack = shown.count + hiddenTabs.count > 1
         return HStack(spacing: theme.space.s0) {
             HStack(spacing: theme.space.s0) {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, tab in
@@ -304,21 +293,14 @@ struct ChatTabStripView: View {
                 }
             }
             .navigatorKeyboardScope(horizontal: true)
-            // The track spans the strip even while a close streak pins
-            // the tab width, so "+" stays put at the trailing end.
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .padding(trackInset)
             .frame(height: max(Self.trackHeight, Self.inspectionStripHeight(theme) - 2))
             .background {
-                ZStack {
-                    RoundedRectangle(cornerRadius: theme.radius.medium, style: .continuous)
-                        .fill(theme.assignedColor("component.library.43.background", fallback: theme.surface.subtle))
-                        .opacity(showsTrack ? 1 : 0)
-                    WindowDragArea()
-                }
+                RoundedRectangle(cornerRadius: theme.radius.medium, style: .continuous)
+                    .fill(theme.assignedColor("component.library.43.background", fallback: .clear))
             }
-            // Tabs never draw outside the track, even for a frame mid-resize.
-            // Only the track is clipped: clipping the whole row would cut
+            // Tabs never draw outside their row, even for a frame mid-resize.
+            // Only the tabs are clipped: clipping the whole row would cut
             // the "+" button's glass shadow into a hard-edged rectangle.
             .clipShape(RoundedRectangle(cornerRadius: theme.radius.medium, style: .continuous))
 
@@ -337,7 +319,7 @@ struct ChatTabStripView: View {
             windowState: windowState,
             tabId: tab.id,
             session: tab.session,
-            isActive: tab.id == windowState.activeTabId,
+            isActive: tab.id == windowState.activeTabId && !windowState.chatPage.isAllChats,
             isHovered: hoveredTabId == tab.id,
             hasSiblings: hasSiblings,
             isHibernated: tab.isHibernated,
@@ -345,12 +327,15 @@ struct ChatTabStripView: View {
             width: tabWidth,
             isDragging: draggingTabId == tab.id,
             dragOffset: draggingTabId == tab.id ? dragOffset : 0,
-            onSelect: { windowState.selectTab(id: tab.id) },
+            onSelect: {
+                windowState.selectTab(id: tab.id)
+                windowState.isCompactSidebarPresented = false
+            },
             onClose: {
                 // Pin the current width for the rest of this close
                 // streak so the next tab's × lands under the cursor.
                 if frozenTabWidth == nil { frozenTabWidth = tabWidth }
-                windowState.closeTab(id: tab.id)
+                windowState.closeStripTab(id: tab.id)
             },
             onDragChanged: { translation in
                 handleDragChanged(tab.id, translation: translation)
@@ -367,7 +352,7 @@ struct ChatTabStripView: View {
     }
 
     private func isProminent(_ id: UUID) -> Bool {
-        id == windowState.activeTabId || id == hoveredTabId
+        (id == windowState.activeTabId && !windowState.chatPage.isAllChats) || id == hoveredTabId
     }
 
 
@@ -383,7 +368,7 @@ struct ChatTabStripView: View {
     private func handleDragChanged(_ id: UUID, translation: CGFloat) {
         // A lone tab stands in for the title bar it covers: dragging it
         // moves the window (there is nothing to reorder).
-        if windowState.scopedTabs.count == 1 {
+        if windowState.stripTabs.count == 1, !windowState.chatPage.isAllChats {
             WindowDragArea.moveWindow(with: NSApp.currentEvent)
             return
         }
@@ -394,9 +379,9 @@ struct ChatTabStripView: View {
             swappedDistance = 0
             windowState.selectTab(id: id)
         }
-        // Slots are scoped-strip positions (what the user sees); `moveTab`
+        // Slots are strip positions (what the user sees); `moveStripTab`
         // takes the same coordinate.
-        let scoped = windowState.scopedTabs
+        let scoped = windowState.stripTabs
         guard var index = scoped.firstIndex(where: { $0.id == id }) else { return }
         let last = scoped.count - 1
         // `translation` is cumulative from the press; subtract the slots
@@ -423,7 +408,7 @@ struct ChatTabStripView: View {
 
     private func move(_ id: UUID, to index: Int) {
         withAnimation(theme.motion.quick) {
-            windowState.moveTab(id: id, to: index)
+            windowState.moveStripTab(id: id, to: index)
         }
     }
 
@@ -481,16 +466,14 @@ struct ChatTabStripView: View {
         }
         return menu
     }
-    private func presentOverflowTabs(_ hiddenTabs: [ChatTab]) {
-        let menu = overflowMenu(hiddenTabs)
-        let origin = NSEvent.mouseLocation
-        menu.popUp(positioning: nil, at: NSPoint(x: origin.x - 8, y: origin.y - 16), in: nil)
-    }
 
     /// Same circle as the toolbar's other buttons (sidebar, rail toggle,
     /// pin), so "+" reads as one of that row rather than part of the track.
     private var newTabButton: some View {
-        HeaderActionButton(icon: "plus", help: "New Tab") { windowState.newTab() }
+        HeaderActionButton(icon: "plus", help: AppShortcut.newTab.help(AppShortcut.newTab.title)) {
+            windowState.openNewTab()
+        }
+        .accessibilityLabel(Text(verbatim: AppShortcut.newTab.title))
     }
 }
 
@@ -565,11 +548,12 @@ private struct ChatTabItemView: View {
 
     private static let avatarDiameter: CGFloat = 16
     private static let closeButtonSize: CGFloat = 15
-    /// Gap between the tab's leading edge and its ×.
+    /// Gap between the tab's trailing edge and its ×.
     private static let closeInset: CGFloat = 5
-    /// Horizontal inset of the centred avatar + title on BOTH sides, so the
-    /// group stays centred while clearing the leading ×.
-    private static let contentInset: CGFloat = closeInset + closeButtonSize + 4
+    /// Horizontal inset of the avatar + title.
+    private static let contentInset: CGFloat = 6
+    /// From this width the active tab names its agent beside the title.
+    private static let agentNameMinWidth: CGFloat = 200
 
     private var title: String {
         if case .workflowRun(let workflowID, _) = kind {
@@ -582,7 +566,7 @@ private struct ChatTabItemView: View {
         // A dispatched run carries its task title (schedule name, channel
         // thread…) before its first turn lands; a user's untouched tab is a
         // "New Chat".
-        if stored.isEmpty || (session.turns.isEmpty && session.source == .chat) {
+        if stored.isEmpty || (session.turns.isEmpty && session.source == .chat && !session.isHydratingTranscript) {
             return L("New Chat")
         }
         return stored
@@ -647,24 +631,31 @@ private struct ChatTabItemView: View {
         return agentDirectory.entry(device: host, agentId: agentId)
     }
 
+    /// A legacy remote agent has no context on the session; the window
+    /// knows it for the tab on screen.
+    private var legacyRemote: ChatThreadIdentity? {
+        guard tabId == windowState.activeTabId, sharedAgent == nil, !isHosted else { return nil }
+        let identity = windowState.effectiveChatIdentity
+        return identity.isRemote ? identity : nil
+    }
+
     private var avatarMascotId: String? {
         if isHosted { return hostedAgent?.avatar }
+        if let legacyRemote { return legacyRemote.mascotId }
         return sharedAgent.map(\.avatar) ?? agent.avatar
     }
     private var avatarName: String {
         if isHosted { return hostedAgent?.name ?? L("Agent") }
+        if let legacyRemote { return legacyRemote.name }
         return sharedAgent?.name ?? agent.displayName
     }
     private var avatarCustomImageURL: URL? {
-        if isHosted { return nil }
+        if isHosted || legacyRemote != nil { return nil }
         if let sharedAgent { return sharedAgent.customAvatarURL }
         return agent.customAvatarURL
     }
 
-    /// The active tab is picked out with `surface.selected` only when there
-    /// are siblings to pick it out from; a lone tab reads as a neutral window
-    /// title.
-    private var isHighlighted: Bool { isActive && hasSiblings }
+    private var isHighlighted: Bool { isActive }
     private var titleColor: Color {
         isActive ? theme.text.primary : theme.text.secondary
     }
@@ -676,23 +667,24 @@ private struct ChatTabItemView: View {
 
     @FocusState private var closeFocused: Bool
 
-    /// Safari's layout: the identity (avatar, glyphs, title) centred as a
-    /// group, with the × pinned to the leading edge.
+    /// The identity (avatar, glyphs, title) from the leading edge, with the
+    /// × pinned to the trailing edge.
     private var chipContent: some View {
         ZStack {
             identity
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: isCompact ? .center : .leading)
                 .navigatorKeyboardRow(id: tabId, activate: onSelect)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: title))
+                .accessibilityLabel(Text(verbatim: "\(title), \(avatarName)"))
                 .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { onSelect() }
-                .padding(.horizontal, isCompact ? 0 : theme.catalogLayoutMetric("component.library.43.elements.layout.chatTabChip.identityInset", inheriting: NativeComponentInspectionStyle.metric(43, "padding", Self.contentInset, theme))).catalogLayoutTarget("component.library.43.elements.layout.chatTabChip.identityInset")
+                .padding(.leading, isCompact ? 0 : theme.catalogLayoutMetric("component.library.43.elements.layout.chatTabChip.identityInset", inheriting: NativeComponentInspectionStyle.metric(43, "padding", Self.contentInset, theme))).catalogLayoutTarget("component.library.43.elements.layout.chatTabChip.identityInset")
+                .padding(.trailing, isCompact ? 0 : Self.closeInset + Self.closeButtonSize + Self.closeInset)
 
             if canClose, !isCompact {
                 closeButton
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, Self.closeInset)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, Self.closeInset)
             }
         }
     }
@@ -701,11 +693,12 @@ private struct ChatTabItemView: View {
         AgentAvatarView(
             mascotId: avatarMascotId,
             name: avatarName,
-            tint: theme.text.primary,
+            tint: theme.dataInk(seed: isHosted || sharedAgent != nil || legacyRemote != nil ? avatarName : agent.name),
             diameter: Self.avatarDiameter,
             customImageURL: avatarCustomImageURL,
             monogramFontSize: 9,
-            borderWidth: 0
+            borderWidth: 0,
+            followsLibrarySize: false
         )
         .frame(width: Self.avatarDiameter, height: Self.avatarDiameter)
         .overlay(
@@ -761,6 +754,14 @@ private struct ChatTabItemView: View {
                     .foregroundColor(titleColor)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .layoutPriority(1)
+                if isActive, width >= Self.agentNameMinWidth {
+                    Text(verbatim: avatarName)
+                        .textStyle(.caption)
+                        .foregroundStyle(theme.text.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
         }.catalogLayoutTarget("component.library.43.elements.layout.chatTabItemView.identity.horizontalGap")
     }
@@ -775,22 +776,19 @@ private struct ChatTabItemView: View {
         }
         .buttonStyle(TabCloseButtonStyle(theme: theme))
         .focused($closeFocused)
-        .opacity(isHovered || closeFocused ? 1 : 0)
+        .opacity(isHovered || closeFocused || (isActive && hasSiblings) ? 1 : 0)
         .accessibilityLabel(Text("Close Tab", bundle: .module))
         .help(Text(LocalizedStringKey("Close Tab"), bundle: .module))
     }
 
     /// `surface.selected` pill for the active tab (the sidebar lens bar's
-    /// selected segment), `surface.hover` on hover, nothing at rest. A lone
-    /// tab has nothing to be selected against and reads as the window title,
-    /// so it draws no pill at all.
+    /// selected segment), `surface.hover` on hover, nothing at rest.
     private var pillFill: Color {
-        guard hasSiblings else { return .clear }
         if isActive { return theme.surface.selected }
         return isHovered ? theme.surface.hover : theme.assignedColor("component.library.43.background", fallback: .clear)
     }
 
-    private var marksActive: Bool { hasSiblings && isActive && !theme.isDark }
+    private var marksActive: Bool { isActive && !theme.isDark }
 
     private var pillStroke: Color {
         marksActive ? theme.selectionBorder : theme.assignedColor("component.library.43.border", fallback: .clear)
@@ -812,7 +810,7 @@ private struct ChatTabItemView: View {
         .contentShape(Rectangle())
         .offset(x: dragOffset)
         .zIndex(isDragging ? 1 : 0)
-        .modifier(LoneTabTitleBarDoubleClick(isLone: !hasSiblings))
+        .modifier(LoneTabTitleBarDoubleClick(isLone: !hasSiblings && isActive))
         .onTapGesture(perform: onSelect)
         // A short travel threshold keeps plain clicks as taps; beyond it
         // the press becomes a reorder drag.
@@ -833,7 +831,8 @@ private struct ChatTabItemView: View {
                     isWorkflow: kind != .chat,
                     activityStatus: activityStatus,
                     canClose: canClose,
-                    onClose: onClose
+                    onClose: onClose,
+                    onCloseOthers: hasSiblings ? { windowState.closeOtherStripTabs(keeping: tabId) } : nil
                 ).makeMenu()
             }
         )
@@ -878,6 +877,7 @@ private struct ChatTabContextMenu {
     let activityStatus: SessionActivityMonitor.Status?
     let canClose: Bool
     let onClose: () -> Void
+    var onCloseOthers: (() -> Void)? = nil
 
     private var alertScope: ThemedAlertScope { .chat(windowState.windowId) }
 
@@ -953,6 +953,9 @@ private struct ChatTabContextMenu {
         }
         if canClose {
             add(to: menu, L("Close Tab"), icon: "xmark", handler: onClose)
+        }
+        if let onCloseOthers {
+            add(to: menu, L("Close Other Tabs"), icon: "xmark.square", handler: onCloseOthers)
         }
         if menu.items.last?.isSeparatorItem == true { menu.removeItem(at: menu.items.count - 1) }
         return menu
@@ -1402,6 +1405,8 @@ private struct TabRightClickCatcher: NSViewRepresentable {
         /// location falls inside the chip.
         private func shouldHandle(_ event: NSEvent) -> Bool {
             guard let window, event.window === window else { return false }
+            // The command palette covers the strip.
+            if (window as? ChatPanel)?.chatWindowState?.isCommandPalettePresented == true { return false }
             switch event.type {
             case .rightMouseDown: break
             case .leftMouseDown where event.modifierFlags.contains(.control): break
