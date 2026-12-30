@@ -259,6 +259,13 @@ private extension osaurusApp {
             }
             .modifier(WindowShortcut(command: .commandPalette))
 
+            Button {
+                Task { @MainActor in ChatWindowManager.shared.toggleAgentMindmapInFocusedWindow() }
+            } label: {
+                MenuLabel(AppShortcut.agentMindmap.title, AppMenuSymbol.agentMindmap)
+            }
+            .modifier(WindowShortcut(command: .agentMindmap))
+
             Divider()
 
             Button {

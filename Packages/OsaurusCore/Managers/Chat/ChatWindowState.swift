@@ -478,17 +478,24 @@ final class ChatWindowState: ObservableObject {
     @Published var isFindBarVisible: Bool = false
 
     /// Main navigation is independent of the live chat/session lifecycle.
-    enum MainSurface: String { case home, chat, workflows, insights, help, settings }
+    enum MainSurface: String { case home, chat, agentMindmap, workflows, insights, help, settings }
     @Published var mainSurface: MainSurface = .chat {
         willSet {
             recordSurfaceReturn(to: newValue)
             if mainSurface == .home, newValue != .home { HomeLastVisitStore.record() }
         }
     }
-    /// Home, Insights, Help and Settings are full-window pages over the
-    /// window's chat: Cmd+F and Esc belong to the page, not that chat.
+    /// Home, the Agent Mindmap, Insights, Help and Settings are full-window
+    /// pages over the window's chat: Cmd+F and Esc belong to the page, not
+    /// that chat.
     var showsPageSurface: Bool {
-        mainSurface == .home || mainSurface == .insights || mainSurface == .help || mainSurface == .settings
+        mainSurface == .home || mainSurface == .agentMindmap || mainSurface == .insights || mainSurface == .help
+            || mainSurface == .settings
+    }
+
+    /// Pages with no sidebar for Toggle Sidebar to act on.
+    var hasNoSidebar: Bool {
+        mainSurface == .agentMindmap || mainSurface == .insights || mainSurface == .help
     }
 
     /// The conversation stays mounted behind these pages. Its keyboard
@@ -927,6 +934,10 @@ final class ChatWindowState: ObservableObject {
             if mainSurface != .help {
                 CrashReportingService.recordBreadcrumb(category: "navigation", message: "help.window")
             }
+        } else if surface == .agentMindmap {
+            if mainSurface != .agentMindmap {
+                CrashReportingService.recordBreadcrumb(category: "navigation", message: "agentMindmap.window")
+            }
         } else if surface == .home {
             if mainSurface != .home {
                 CrashReportingService.recordBreadcrumb(category: "navigation", message: "home.window")
@@ -991,6 +1002,7 @@ final class ChatWindowState: ObservableObject {
             switch surface {
             case .home: L("Spaces")
             case .chat: L("Chat")
+            case .agentMindmap: L("Agent Mindmap")
             case .insights: L("Insights")
             case .help: L("Help")
             case .settings: settingsTab.label
@@ -1080,7 +1092,7 @@ final class ChatWindowState: ObservableObject {
         switch back.surface {
         case .settings:
             showSettings(tab: back.settingsTab)
-        case .home, .insights, .help:
+        case .home, .agentMindmap, .insights, .help:
             showMainSurface(back.surface)
         case .workflows:
             workflowsPath = back.workflowsPath
@@ -1287,8 +1299,8 @@ final class ChatWindowState: ObservableObject {
     }
 
     var availableWindowShortcuts: Set<AppShortcut> {
-        var result: Set<AppShortcut> = [.searchChats, .commandPalette]
-        if mainSurface != .help && mainSurface != .insights { result.insert(.toggleSidebar) }
+        var result: Set<AppShortcut> = [.searchChats, .commandPalette, .agentMindmap]
+        if !hasNoSidebar { result.insert(.toggleSidebar) }
         if mainSurface == .settings { result.insert(.find) }
         if !recentlyClosedTabs.isEmpty { result.insert(.reopenClosedTab) }
         if stripTabs.count > 1 { result.formUnion([.showNextTab, .showPreviousTab]) }

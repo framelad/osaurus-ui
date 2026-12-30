@@ -16,7 +16,7 @@ The window has one job per column, left to right, plus one floating card:
 
 | Column | Holds | Scope |
 | --- | --- | --- |
-| Navigation rail | Destinations: Home, Chat, Workflows; Usage, Insights and Settings at the bottom. Home shows a dot while something needs the person | The app |
+| Navigation rail | Destinations: Home, Chat, Agent Mindmap, Workflows; Usage, Insights and Settings at the bottom. Home shows a dot while something needs the person | The app |
 | Sidebar | Chat: the Orchestrator, Pinned chats, Agents, each agent's chats, agents on other Macs, workspace agents, agents shared with you. Workflows: search, Home, Pinned, All workflows, Drafts, Workspaces, New workflow, Osaurus Store. Home has none | The destination on screen |
 | Content | Chat: the conversation (tab strip, thread, notices, composer). Workflows: the page picked in its sidebar. Home: what needs the person, what workflows did, and what is new | The chat or page on screen |
 | Context panel (floating card) | File Changes for the chat on screen, only once it has some | The chat on screen |
@@ -336,6 +336,36 @@ calls the sidebar, rail and menus use.
   dismisses and gives focus back. These keys and typing stay in the
   palette, and an input method keeps them while composing. The palette
   does not open over a dialog and closes when one appears.
+
+## Agent Mindmap
+
+⌃⌘M (View ▸ Agent Mindmap), the rail item under Chat, or the palette opens
+a full-width page (`MainSurface.agentMindmap`). The shortcut opens it as a
+jump and closes it again. `AgentMindmapModel` and `AgentMindmapLayout` hold
+the rules and geometry, `AgentMindmapLayoutStore` remembers positions,
+`AgentMindmapPage` draws it, and `ChatWindowState+AgentMindmap` runs each
+click through the calls the sidebar and palette use, so Back returns to
+the map.
+
+- Agents sit evenly on a circle around a hub, on `WorkflowCanvasGrid`, at
+  the smallest radius where no two clusters overlap. One agent sits in the
+  middle. The list matches the sidebar: Osaurus, the person's agents,
+  agents on other Macs, then shared agents.
+- Up to five clouds surround an agent: live chats, then pinned, then
+  newest. Past five, the last cloud opens All chats. Archived chats show
+  only while live.
+- Under the name are the first four entries of the agent's Action Bar
+  (`Agent.chatActionBar`), never padded. They do what the Action Bar does:
+  the prompt waits unsent in a new chat's message field. Agents that run
+  elsewhere get none, since their actions are known only once connected.
+- A live agent has a glowing ring in the tab strip's colors: breathing
+  `status.info` while working, still `status.warning` while waiting. The
+  status is also written under the name. Reduce Motion holds it still.
+- Dragging the avatar or name moves the agent. The first drag pins every
+  agent where it is; later agents take a free place. Positions are kept in
+  `UserDefaults` until Reset Layout.
+- The map fits the window until panned or zoomed (drag or scroll to pan;
+  pinch, ⌘-scroll or the header buttons to zoom).
 
 ## Chat surface components
 

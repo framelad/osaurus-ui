@@ -613,7 +613,7 @@ public final class ChatWindowManager: NSObject, ObservableObject {
             withAnimation(state.theme.motion.springAnimation) { state.isSettingsSidebarCollapsed.toggle() }
             return
         }
-        if state.mainSurface == .insights || state.mainSurface == .help {
+        if state.hasNoSidebar {
             return
         }
         withAnimation(state.theme.motion.quick) {
@@ -659,6 +659,11 @@ public final class ChatWindowManager: NSObject, ObservableObject {
     /// View ▸ Command Palette (⌘K).
     public func toggleCommandPaletteInFocusedWindow() {
         keyChatWindowState?.toggleCommandPalette()
+    }
+
+    /// View ▸ Agent Mindmap (⌃⌘M).
+    public func toggleAgentMindmapInFocusedWindow() {
+        keyChatWindowState?.toggleAgentMindmap()
     }
 
     /// File ▸ Reopen Closed Tab (⇧⌘T).
@@ -2142,11 +2147,15 @@ final class ChatPanel: NSPanel {
 
     private func handleShortcutBeforeViews(_ event: NSEvent, state: ChatWindowState) -> Bool {
         let inWorkflowsLibrary = state.mainSurface == .workflows && state.showsWorkflowLibrary
-        switch AppShortcut.matching(event, among: [.commandPalette, .newWorkflow, .showNextTab, .showPreviousTab]) {
+        switch AppShortcut.matching(event, among: [.commandPalette, .agentMindmap, .newWorkflow, .showNextTab, .showPreviousTab]) {
         case .commandPalette?:
             // Ahead of the views, so a text view never takes ⌘K for itself.
             guard attachedSheet == nil else { return false }
             if !event.isARepeat { state.toggleCommandPalette() }
+            return true
+        case .agentMindmap?:
+            guard attachedSheet == nil else { return false }
+            if !event.isARepeat { state.toggleAgentMindmap() }
             return true
         case .newWorkflow? where inWorkflowsLibrary:
             withAnimation(state.theme.motion.quick) { state.showNewWorkflow() }

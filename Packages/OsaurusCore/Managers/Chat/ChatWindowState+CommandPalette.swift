@@ -245,6 +245,10 @@ extension ChatWindowState {
         let destinations: [(MainSurface, String, String, [String])] = [
             (.home, L("Spaces"), "square.grid.2x2", ["home"]),
             (.chat, L("Chat"), "message", []),
+            (
+                .agentMindmap, L("Agent Mindmap"), AppMenuSymbol.agentMindmap,
+                ["map", "mind map", "graph", "agents", "overview"]
+            ),
             (.workflows, L("Workflows"), "point.forward.to.point.capsulepath", []),
             (.insights, L("Insights"), "chart.bar.doc.horizontal", []),
             (.settings, L("Settings"), AppMenuSymbol.settings, ["preferences"]),
@@ -255,7 +259,7 @@ extension ChatWindowState {
                 "go.\(surface.rawValue)",
                 title,
                 symbol: symbol,
-                shortcut: surface == .settings ? .settings : nil,
+                shortcut: surface == .settings ? .settings : surface == .agentMindmap ? .agentMindmap : nil,
                 keywords: keywords + ["go to"],
                 suggested: surface != .help
             ) { state in

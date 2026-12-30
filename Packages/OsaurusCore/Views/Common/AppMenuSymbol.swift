@@ -54,6 +54,7 @@ public enum AppMenuSymbol {
 
     // View
     public static let commandPalette = "command"
+    public static let agentMindmap = "circle.hexagongrid"
     public static let toggleSidebar = "sidebar.left"
     public static let toggleContextPanel = "sidebar.right"
     public static let back = "chevron.backward"
@@ -105,7 +106,7 @@ public enum AppMenuSymbol {
         developer, resetOnboarding, replayOnboarding, onboardingPace, onboardingScene, announcements, importHistory,
         newChat, newTab, newWindow, newWindowWithAgent, agent, reopenClosedTab, automations, manage, debug,
         find, findNext, findPrevious, searchChats,
-        commandPalette, toggleSidebar, toggleContextPanel, back, appearance, appearanceSystem, appearanceLight, appearanceDark,
+        commandPalette, agentMindmap, toggleSidebar, toggleContextPanel, back, appearance, appearanceSystem, appearanceLight, appearanceDark,
         theme, themes, zoomIn, zoomOut, actualSize, designInspector,
         stopGenerating, focusMessageField, nextAgent, previousAgent, voiceDetectionOff, voiceDetectionOn,
         nextTab, previousTab, models, tools, server,

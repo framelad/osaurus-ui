@@ -12619,6 +12619,12 @@ struct ChatView: View {
                             .padding(.top, Self.headerHeight(theme))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .transition(pageTransition)
+                        } else if windowState.mainSurface == .agentMindmap {
+                            AgentMindmapPage(windowState: windowState)
+                                .pageArrival()
+                                .padding(.top, Self.headerHeight(theme))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .transition(pageTransition)
                         } else if windowState.mainSurface == .insights {
                             InsightsView()
                                 .pageArrival()
@@ -14312,6 +14318,7 @@ private struct MainNavigationRail: View {
         VStack(spacing: theme.space.s8) {
             homeDestination
             destination(.chat, symbol: "message", label: "Chat")
+            destination(.agentMindmap, symbol: AppMenuSymbol.agentMindmap, label: "Agent Mindmap")
             destination(.workflows, symbol: "point.forward.to.point.capsulepath", label: "Workflows")
             Spacer(minLength: 8)
             LessonsRailButton()
