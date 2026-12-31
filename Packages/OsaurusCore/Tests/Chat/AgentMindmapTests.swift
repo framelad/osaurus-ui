@@ -7,8 +7,10 @@
 //  shortcut do to a chat window.
 //
 
+import AppKit
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import OsaurusCore
@@ -194,6 +196,65 @@ struct AgentMindmapModelTests {
         let origin = camera.toScreen(.zero, in: viewport)
         #expect(abs(moved.x - origin.x - 30) < 0.01 && abs(moved.y - origin.y - 10) < 0.01)
     }
+
+    @Test func scrollingInZoomsInAndScrollingOutZoomsOut() {
+        typealias Camera = AgentMindmapCamera
+        // A mouse wheel: one notch in is a step in, one notch out a step out.
+        #expect(Camera.scroll(CGSize(width: 0, height: 12), precise: false) == .zoom(factor: Camera.zoomStep))
+        #expect(Camera.scroll(CGSize(width: 0, height: -12), precise: false) == .zoom(factor: 1 / Camera.zoomStep))
+        #expect(Camera.scroll(CGSize(width: 12, height: 0), precise: false) == .zoom(factor: 1))
+        // Natural scrolling flips the delta; the same movement still zooms in.
+        #expect(
+            Camera.scroll(CGSize(width: 0, height: -12), precise: false, inverted: true)
+                == .zoom(factor: Camera.zoomStep))
+        // A trackpad: 100 points of scrolling in doubles the zoom, and back halves it.
+        guard case .zoom(let inward) = Camera.scroll(CGSize(width: 3, height: 100), precise: true),
+            case .zoom(let outward) = Camera.scroll(CGSize(width: 0, height: -50), precise: true)
+        else {
+            Issue.record("a vertical scroll zooms")
+            return
+        }
+        #expect(abs(inward - 2) < 0.0001)
+        #expect(abs(outward - 0.7071) < 0.0001)
+        #expect(
+            Camera.scroll(CGSize(width: 0, height: -100), precise: true, inverted: true)
+                == Camera.scroll(CGSize(width: 0, height: 100), precise: true))
+        // A sideways swipe moves the map, unless ⌘ is held.
+        let sideways = CGSize(width: 40, height: 5)
+        #expect(Camera.scroll(sideways, precise: true) == .pan(sideways))
+        guard case .zoom = Camera.scroll(sideways, precise: true, command: true) else {
+            Issue.record("⌘-scroll zooms")
+            return
+        }
+    }
+
+    @Test func santaStandsClearOfTheAgents() {
+        let size = CGSize(width: 1200, height: 650)
+        let home = AgentMindmapScene.santaFrame(in: size, avoiding: [])
+        #expect(home.midX < size.width / 2 && home.height > size.height * 0.35)
+        let moved = AgentMindmapScene.santaFrame(in: size, avoiding: [home])
+        #expect(!moved.intersects(home))
+        #expect(CGRect(origin: .zero, size: size).contains(moved))
+    }
+
+    @Test func matrixGlyphsAreResolvedOnce() {
+        #expect(AgentMindmapMatrixGlyphs.outlines.count == AgentMindmapMatrixGlyphs.characters.count)
+        #expect(AgentMindmapMatrixGlyphs.outlines.allSatisfy { !$0.isEmpty })
+    }
+
+    @Test func platesOverASceneAreOpaque() {
+        let plate = NSColor(AgentMindmapBackground.plate(Color.gray.opacity(0.3)))
+        #expect(plate.alphaComponent == 1)
+    }
+
+    @Test func zoomingNeverLosesTheMap() {
+        let viewport = CGSize(width: 800, height: 600)
+        let camera = AgentMindmapCamera(center: .zero, zoom: 1)
+        let corner = CGPoint(x: 799, y: 599)
+        let zoomed = camera.zoomed(to: 2, around: corner, in: viewport)
+        let limit = AgentMindmapLayout.clamp(CGPoint(x: 1e6, y: 1e6))
+        #expect(abs(zoomed.center.x) <= limit.x && abs(zoomed.center.y) <= limit.y)
+    }
 }
 
 @Suite(.serialized)
@@ -231,8 +292,15 @@ struct AgentMindmapWindowTests {
     }
 
     @Test func shortcutTogglesTheMap() async throws {
-        #expect(AppShortcut.agentMindmap.displayString(cmdNStartsNewChat: true) == "⌃⌘M")
+        #expect(AppShortcut.agentMindmap.displayString(cmdNStartsNewChat: true) == "⇧⌘K")
         #expect(AppShortcut.agentMindmap.category == .view)
+        let mindmapKeys = AppShortcut.agentMindmap.keys
+        for command in AppShortcut.allCases where command != .agentMindmap {
+            #expect(
+                !command.boundKeys(cmdNStartsNewChat: true).contains(mindmapKeys)
+                    && !command.boundKeys(cmdNStartsNewChat: false).contains(mindmapKeys),
+                "⇧⌘K is also bound to \(command)")
+        }
         try await ChatHistoryTestStorage.run {
             let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
             defer { window.cleanup() }
@@ -251,7 +319,7 @@ struct AgentMindmapWindowTests {
             #expect(window.mainSurface == .chat)
 
             let command = try #require(window.commandPaletteActions().first { $0.command.id == "go.agentMindmap" })
-            #expect(command.shortcut == "⌃⌘M")
+            #expect(command.shortcut == "⇧⌘K")
             window.runCommandPaletteAction(command)
             #expect(window.showsAgentMindmap)
             window.toggleAgentMindmap()
@@ -349,5 +417,148 @@ struct AgentMindmapWindowTests {
             #expect(window.tabs.contains { $0.id == before })
             #expect(window.surfaceBack?.surface == .agentMindmap)
         }
+    }
+
+    @Test func zoomKeysReachTheMapOnlyWhileItIsOpen() async throws {
+        try await ChatHistoryTestStorage.run {
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { window.cleanup() }
+            window.zoomAgentMindmap(.zoomIn)
+            #expect(window.agentMindmapZoom == nil, "off the map, ⌘+ keeps changing the text size")
+
+            window.showMainSurfaceFromRail(.agentMindmap)
+            window.zoomAgentMindmap(.zoomIn)
+            window.zoomAgentMindmap(.zoomIn)
+            #expect(window.agentMindmapZoom == AgentMindmapZoomRequest(command: .zoomIn, count: 2))
+            window.zoomAgentMindmap(.resetView)
+            #expect(window.agentMindmapZoom == AgentMindmapZoomRequest(command: .resetView, count: 3))
+
+            window.toggleCommandPalette()
+            window.zoomAgentMindmap(.zoomOut)
+            #expect(window.agentMindmapZoom?.count == 3, "the palette takes the keys while it is open")
+        }
+    }
+
+    @Test func openingTheMapRemembersTheAgentAndChatItCameFrom() async throws {
+        try await ChatHistoryTestStorage.run {
+            let agent = makeAgent()
+            defer { Task { _ = await AgentManager.shared.delete(id: agent.id) } }
+            let window = ChatWindowState(windowId: UUID(), agentId: agent.id)
+            defer { window.cleanup() }
+            let key = AgentMindmapModel.key(for: .local(agent.id))
+
+            // A blank new chat: the agent, no chat.
+            window.showMainSurfaceFromRail(.agentMindmap)
+            #expect(window.agentMindmapArrival == AgentMindmapArrival(agentKey: key, chatId: nil, count: 1))
+
+            // A chat with something in it: the agent and that chat.
+            window.showMainSurfaceFromRail(.chat)
+            window.session.turns.append(ChatTurn(role: .user, content: "hello"))
+            let chatId = window.session.sessionId ?? window.activeTabId
+            window.toggleAgentMindmap()
+            #expect(window.agentMindmapArrival == AgentMindmapArrival(agentKey: key, chatId: chatId, count: 2))
+
+            // All chats is not a selected chat.
+            window.showMainSurfaceFromRail(.chat)
+            window.showAllChats()
+            window.showMainSurfaceFromRail(.agentMindmap)
+            #expect(window.agentMindmapArrival == AgentMindmapArrival(agentKey: key, chatId: nil, count: 3))
+
+            // Already on the map: nothing new to blink.
+            window.showMainSurface(.agentMindmap)
+            #expect(window.agentMindmapArrival?.count == 3)
+
+            // All chats filtered to one agent blinks that agent.
+            window.showAllChatsFromAgentMindmap(.local(Agent.defaultId))
+            window.toggleAgentMindmap()
+            #expect(window.agentMindmapArrival?.agentKey == AgentMindmapModel.key(for: .local(Agent.defaultId)))
+            #expect(window.agentMindmapArrival?.chatId == nil)
+        }
+    }
+
+    @Test func onlyTheChatSurfaceBlinks() async throws {
+        try await ChatHistoryTestStorage.run {
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { window.cleanup() }
+            window.session.turns.append(ChatTurn(role: .user, content: "hello"))
+            for surface in [ChatWindowState.MainSurface.home, .insights, .help] {
+                window.showMainSurfaceFromRail(.chat)
+                window.toggleAgentMindmap()
+                #expect(window.agentMindmapArrival != nil)
+
+                window.showMainSurfaceFromRail(surface)
+                window.toggleAgentMindmap()
+                #expect(window.showsAgentMindmap)
+                #expect(window.agentMindmapArrival == nil, "nothing blinks coming from \(surface)")
+
+                // Back from another surface is not coming from chat either.
+                window.showMainSurface(surface)
+                #expect(window.returnToPreviousSurface())
+                #expect(window.showsAgentMindmap && window.agentMindmapArrival == nil)
+            }
+        }
+    }
+
+    @Test func onlyAgentsConfiguredHereShowTheClock() async throws {
+        try await ChatHistoryTestStorage.run {
+            let agent = makeAgent()
+            defer { Task { _ = await AgentManager.shared.delete(id: agent.id) } }
+            #expect(ChatWindowState.agentMindmapShowsAutomations(.local(agent.id)))
+            #expect(!ChatWindowState.agentMindmapShowsAutomations(.local(Agent.defaultId)))
+            #expect(!ChatWindowState.agentMindmapShowsAutomations(.workspace("abc", workspaceId: "w")))
+            #expect(!ChatWindowState.agentMindmapShowsAutomations(.hosted(device: "mac", agentId: agent.id)))
+        }
+    }
+
+    @Test func theBackgroundChoiceIsRememberedAndCanBeTurnedOff() throws {
+        let suite = "mindmap-background-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AgentMindmapBackgroundStore(defaults: defaults)
+        #expect(store.background == .none)
+        #expect(
+            AgentMindmapBackground.allCases.map(\.rawValue)
+                == ["none", "extinction", "flowers", "matrix", "snow", "reef", "stars"])
+        store.choose(.stars)
+        #expect(AgentMindmapBackgroundStore(defaults: defaults).background == .stars)
+        store.choose(.none)
+        #expect(AgentMindmapBackgroundStore(defaults: defaults).background == .none)
+
+        // A scene's button turns it on, another switches, the active one turns it off.
+        store.toggle(.matrix)
+        #expect(AgentMindmapBackgroundStore(defaults: defaults).background == .matrix)
+        store.toggle(.snow)
+        #expect(store.background == .snow)
+        store.toggle(.snow)
+        #expect(store.background == .none)
+        #expect(AgentMindmapBackgroundStore(defaults: defaults).background == .none)
+        #expect(AgentMindmapBackground.scenes.count == 6)
+        #expect(Set(AgentMindmapBackground.scenes.map(\.symbol)).count == 6)
+        for scene in AgentMindmapBackground.scenes {
+            #expect(NSImage(systemSymbolName: scene.symbol, accessibilityDescription: nil) != nil)
+        }
+        defaults.set("sunset", forKey: AgentMindmapBackgroundStore.defaultsKey)
+        #expect(AgentMindmapBackgroundStore(defaults: defaults).background == .none, "an unknown name falls back")
+    }
+
+    @Test func theMapAnswersTheViewMenusZoomKeys() {
+        func key(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags) -> NSEvent? {
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+        }
+        guard let plus = key("=", 24, .command), let shiftedPlus = key("+", 24, [.command, .shift]),
+            let minus = key("-", 27, .command), let zero = key("0", 29, .command),
+            let bare = key("=", 24, []), let option = key("-", 27, [.command, .option])
+        else {
+            Issue.record("could not make key events")
+            return
+        }
+        #expect(ChatWindowManager.agentMindmapZoomCommand(for: plus) == .zoomIn)
+        #expect(ChatWindowManager.agentMindmapZoomCommand(for: shiftedPlus) == .zoomIn)
+        #expect(ChatWindowManager.agentMindmapZoomCommand(for: minus) == .zoomOut)
+        #expect(ChatWindowManager.agentMindmapZoomCommand(for: zero) == .resetView)
+        #expect(ChatWindowManager.agentMindmapZoomCommand(for: bare) == nil)
+        #expect(ChatWindowManager.agentMindmapZoomCommand(for: option) == nil)
     }
 }

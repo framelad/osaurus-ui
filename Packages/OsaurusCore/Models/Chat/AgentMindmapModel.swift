@@ -291,9 +291,54 @@ enum AgentMindmapLayout {
 
 // MARK: - Camera
 
+/// Where the chat surface was when the Agent Mindmap opened, counted so
+/// each opening blinks again: the agent, and the chat if one was showing.
+struct AgentMindmapArrival: Equatable {
+    let agentKey: String
+    let chatId: UUID?
+    let count: Int
+
+    /// How many times the agent and chat blink.
+    static let blinks = 3
+}
+
+/// One press of a zoom key on the Agent Mindmap, counted so the page can
+/// tell each press apart.
+struct AgentMindmapZoomRequest: Equatable {
+    enum Command: Equatable { case zoomIn, zoomOut, resetView }
+    let command: Command
+    let count: Int
+}
+
 /// Which part of the map is on screen: the map point at the viewport's
 /// center, and the zoom.
 struct AgentMindmapCamera: Equatable {
+    /// How the map answers scrolling. Rolling the wheel or moving fingers
+    /// up, away from the person, zooms in; down zooms out. A mouse wheel
+    /// moves in lines, one zoom step a notch. A trackpad's precise scroll
+    /// zooms continuously, and pans sideways when the swipe is mostly
+    /// horizontal.
+    enum Scroll: Equatable {
+        case zoom(factor: CGFloat)
+        case pan(CGSize)
+    }
+
+    /// Points of precise scrolling that double the zoom.
+    static let preciseScrollDoubling: CGFloat = 100
+
+    /// `inverted` is `NSEvent.isDirectionInvertedFromDevice`: with natural
+    /// scrolling on, the delta is flipped, and zooming undoes that so the
+    /// same movement always zooms the same way. Panning keeps the delta.
+    static func scroll(_ delta: CGSize, precise: Bool, command: Bool = false, inverted: Bool = false) -> Scroll {
+        let up = inverted ? -delta.height : delta.height
+        if !precise {
+            guard up != 0 else { return .zoom(factor: 1) }
+            return .zoom(factor: up > 0 ? zoomStep : 1 / zoomStep)
+        }
+        guard command || abs(delta.height) >= abs(delta.width) else { return .pan(delta) }
+        return .zoom(factor: exp(up / preciseScrollDoubling * log(2)))
+    }
+
     var center: CGPoint = .zero
     var zoom: CGFloat = 1
 
@@ -339,9 +384,10 @@ struct AgentMindmapCamera: Equatable {
         let held = toMap(anchor, in: viewport)
         let zoom = Self.clampZoom(newZoom)
         return AgentMindmapCamera(
-            center: CGPoint(
-                x: held.x - (anchor.x - viewport.width / 2) / zoom,
-                y: held.y - (anchor.y - viewport.height / 2) / zoom),
+            center: AgentMindmapLayout.clamp(
+                CGPoint(
+                    x: held.x - (anchor.x - viewport.width / 2) / zoom,
+                    y: held.y - (anchor.y - viewport.height / 2) / zoom)),
             zoom: zoom)
     }
 }

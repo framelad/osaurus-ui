@@ -479,6 +479,12 @@ final class ChatWindowState: ObservableObject {
 
     /// Main navigation is independent of the live chat/session lifecycle.
     enum MainSurface: String { case home, chat, agentMindmap, workflows, insights, help, settings }
+    /// The last ⌘+ / ⌘− / ⌘0 pressed on the Agent Mindmap. Each press counts
+    /// up, so the page sees two equal presses in a row as two.
+    @Published var agentMindmapZoom: AgentMindmapZoomRequest?
+    /// What the map blinks when it opens from the chat surface: its agent,
+    /// and its chat when one was showing. Nil from every other surface.
+    @Published var agentMindmapArrival: AgentMindmapArrival?
     @Published var mainSurface: MainSurface = .chat {
         willSet {
             recordSurfaceReturn(to: newValue)
@@ -936,6 +942,7 @@ final class ChatWindowState: ObservableObject {
             }
         } else if surface == .agentMindmap {
             if mainSurface != .agentMindmap {
+                noteAgentMindmapArrival()
                 CrashReportingService.recordBreadcrumb(category: "navigation", message: "agentMindmap.window")
             }
         } else if surface == .home {

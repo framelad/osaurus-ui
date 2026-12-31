@@ -346,7 +346,7 @@ calls the sidebar, rail and menus use.
 
 ## Agent Mindmap
 
-⌃⌘M (View ▸ Agent Mindmap), the rail item under Chat, or the palette opens
+⇧⌘K (View ▸ Agent Mindmap), the rail item under Chat, or the palette opens
 a full-width page (`MainSurface.agentMindmap`). The shortcut opens it as a
 jump and closes it again. `AgentMindmapModel` and `AgentMindmapLayout` hold
 the rules and geometry, `AgentMindmapLayoutStore` remembers positions,
@@ -368,11 +368,41 @@ the map.
 - A live agent has a glowing ring in the tab strip's colors: breathing
   `status.info` while working, still `status.warning` while waiting. The
   status is also written under the name. Reduce Motion holds it still.
+- Opening the map from the chat surface records an `AgentMindmapArrival`
+  (the window's agent, or the one All chats is filtered to, and the chat
+  when its conversation was showing). From any other surface there is no
+  arrival. The page fills that agent's ring and name, and the chat's cloud,
+  with the primary action color three times; Reduce Motion holds them lit
+  instead. A chat past the cloud limit blinks the overflow cloud.
+- A clock button beside the name of each agent configured on this Mac opens
+  its Automations list through `showAgentDetail(tab: "automation")`. The
+  built-in Osaurus agent has none because automations cannot run it; remote
+  agents have none either.
 - Dragging the avatar or name moves the agent. The first drag pins every
   agent where it is; later agents take a free place. Positions are kept in
   `UserDefaults` until Reset Layout.
-- The map fits the window until panned or zoomed (drag or scroll to pan;
-  pinch, ⌘-scroll or the header buttons to zoom).
+- The map fits the window until panned or zoomed. Dragging the background
+  pans; a mostly horizontal trackpad swipe pans too. Scrolling zooms around
+  the pointer, up to zoom in whatever the natural scrolling setting (a mouse
+  notch is one `zoomStep`; a trackpad's precise scroll is continuous), as do a double-click on the background, pinch and the
+  header buttons. While the map is the main surface, the chat window takes
+  ⌘= / ⌘+ , ⌘− and ⌘0 ahead of the View menu and publishes an
+  `AgentMindmapZoomRequest`; ⌘0 sets the camera back to the fit. Zooming
+  keeps the camera center within `AgentMindmapLayout.clamp`.
+- Between the title and the layout buttons, one icon button per
+  `AgentMindmapBackground` scene turns it on; the active one is filled with
+  the primary action color and turns the scene off again. `ViewThatFits`
+  swaps the row for a menu when the header is too narrow.
+  `AgentMindmapBackgroundStore` remembers the choice, and no scene restores
+  the grid. The scenes are Dinosaur Extinction, Flower Field, Matrix, Snow
+  with Santa, Underwater Reef and Starry Sky, drawn at full strength by
+  `AgentMindmapBackgrounds.swift` (exempt from the theme lint as drawn art).
+  Over a scene, avatars, names, clouds, buttons and the hub sit on opaque
+  canvas plates and links get a canvas casing. Matrix draws cached glyph
+  outlines, and Santa stands where the fitted map covers him least.
+- Cluster hit areas scale with the zoom, so drags, clouds and quick
+  actions stay live at any zoom; a drag's screen translation is divided by
+  the zoom before it moves the agent.
 
 ## Chat surface components
 

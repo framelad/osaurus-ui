@@ -15,7 +15,7 @@ extension ChatWindowState {
 
     var showsAgentMindmap: Bool { mainSurface == .agentMindmap }
 
-    /// ⌃⌘M. Opens the map as a jump, so Back returns to the page it was
+    /// ⇧⌘K. Opens the map as a jump, so Back returns to the page it was
     /// opened from; pressed again, it goes back there.
     func toggleAgentMindmap() {
         guard ThemedAlertCenter.shared.active(for: .chat(windowId)) == nil else { return }
@@ -26,6 +26,41 @@ extension ChatWindowState {
         }
         if !returnToPreviousSurface() { showMainSurfaceFromRail(.chat) }
         focusComposer()
+    }
+
+    /// Records the agent the chat surface is on, and the chat when its
+    /// conversation is showing, so the map blinks them when it opens. From
+    /// any other surface nothing blinks. Every way onto the map calls this
+    /// first: the shortcut, the rail, the menu, the palette and Back.
+    func noteAgentMindmapArrival() {
+        guard mainSurface != .agentMindmap else { return }
+        guard mainSurface == .chat else {
+            agentMindmapArrival = nil
+            return
+        }
+        var scope = activeScope
+        var chatId: UUID?
+        if case .allChats(let request) = chatPage, let id = request.agentId {
+            scope = .local(id)
+        } else if chatPage == .conversation, let tab = activeTab, Self.isStripTab(tab) {
+            let live = tab.session
+            let isChat =
+                live.sessionId.map { ChatSessionsManager.shared.session(for: $0) != nil } ?? false
+                || !live.turns.isEmpty || live.isStreaming
+            if isChat { chatId = live.sessionId ?? tab.id }
+        }
+        agentMindmapArrival = AgentMindmapArrival(
+            agentKey: AgentMindmapModel.key(for: scope), chatId: chatId,
+            count: (agentMindmapArrival?.count ?? 0) + 1)
+    }
+
+    /// ⌘+ / ⌘− / ⌘0 while the map is open. The View menu's Zoom In, Zoom Out
+    /// and Actual Size change the app's text size everywhere else.
+    func zoomAgentMindmap(_ command: AgentMindmapZoomRequest.Command) {
+        guard showsAgentMindmap, !isCommandPalettePresented,
+            ThemedAlertCenter.shared.active(for: .chat(windowId)) == nil
+        else { return }
+        agentMindmapZoom = AgentMindmapZoomRequest(command: command, count: (agentMindmapZoom?.count ?? 0) + 1)
     }
 
     // MARK: Content
@@ -192,6 +227,21 @@ extension ChatWindowState {
         case .hosted(let device, let id): switchToHostedAgent(device: device, agentId: id)
         }
         focusComposer()
+    }
+
+    /// Whether the clock button shows: an agent configured on this Mac.
+    /// Automations never run the built-in Osaurus agent, and agents that
+    /// run elsewhere are configured where they run.
+    static func agentMindmapShowsAutomations(_ scope: ChatTabScope) -> Bool {
+        guard case .local(let id) = scope, id != Agent.defaultId, let agent = AgentManager.shared.agent(for: id)
+        else { return false }
+        return !agent.isBuiltIn
+    }
+
+    /// The clock button: the agent's Automations list in Settings.
+    func showAgentAutomationsFromAgentMindmap(_ scope: ChatTabScope) {
+        guard case .local(let id) = scope, Self.agentMindmapShowsAutomations(scope) else { return }
+        AppDelegate.shared?.showAgentDetail(agentId: id, tab: "automation")
     }
 
     /// A quick action does what it does in a new chat: its prompt waits in
