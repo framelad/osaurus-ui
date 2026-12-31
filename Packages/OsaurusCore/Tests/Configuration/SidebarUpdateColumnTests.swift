@@ -2,8 +2,8 @@
 //  SidebarUpdateColumnTests.swift
 //  osaurusTests
 //
-//  The left sidebar shows a small update column only while an app update
-//  is available. The column keeps the existing install action, and the
+//  The icon rail shows a compact update button only while an app update
+//  is available. The button keeps the existing install action, and the
 //  no-update state adds nothing.
 //
 
@@ -16,45 +16,41 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct SidebarUpdateColumnTests {
-    @MainActor private final class Probe {
-        var clicks = 0
-        var contentMinX: CGFloat?
-        var hostWidth: CGFloat?
-    }
-
     private static let theme: ThemeProtocol = CustomizableTheme.dark()
 
-    @Test func contentWidthShrinksOnlyWhenAnUpdateIsAvailable() {
-        let total: CGFloat = 240
-        let column = SidebarUpdateColumnLayout.width(for: Self.theme)
-        #expect(column > 0)
-        #expect(
-            SidebarLeadingUpdateColumn<EmptyView>.contentWidth(
-                totalWidth: total, updateAvailable: false, theme: Self.theme) == total)
-        #expect(
-            SidebarLeadingUpdateColumn<EmptyView>.contentWidth(
-                totalWidth: total, updateAvailable: true, theme: Self.theme) == total - column)
+    @Test func buttonIsRailSizedAndTallerThanARailIcon() {
+        let width = RailUpdateButtonLayout.width(for: Self.theme)
+        let height = RailUpdateButtonLayout.height(for: Self.theme)
+        #expect(width == CGFloat(Self.theme.space.s32))
+        #expect(height == CGFloat(Self.theme.space.s40))
+        #expect(height > width)
+        #expect(width <= ChatShellLayout.railWidth)
     }
 
-    @Test func noUpdateLeavesTheSidebarUnchanged() throws {
-        let probe = Probe()
-        let host = hostView(updateAvailable: false, probe: probe)
-        defer { host.window.orderOut(nil) }
-        host.view.layoutSubtreeIfNeeded()
-        let minX = try #require(probe.contentMinX)
-        #expect(minX < 2, "content starts at \(minX); the update column should be absent")
-        #expect(probe.clicks == 0)
+    @Test func tooltipIncludesTheAvailableVersion() {
+        #expect(RailUpdateButtonLayout.tooltip(availableVersion: nil) == "Install the latest update")
+        #expect(RailUpdateButtonLayout.tooltip(availableVersion: "1.2.3").contains("v1.2.3"))
+        #expect(RailUpdateButtonLayout.tooltip(availableVersion: "1.2.3").contains("Install the latest update"))
     }
 
-    @Test func updateAvailableInsertsASmallLeadingColumn() throws {
-        let probe = Probe()
-        let host = hostView(updateAvailable: true, probe: probe)
+    @Test func noUpdateLeavesTheRailUnchanged() throws {
+        let host = hostView(updateAvailable: false)
         defer { host.window.orderOut(nil) }
         host.view.layoutSubtreeIfNeeded()
-        let minX = try #require(probe.contentMinX)
-        let column = SidebarUpdateColumnLayout.width(for: Self.theme)
-        #expect(minX >= column - 1, "content starts at \(minX); expected the \(column)pt update column")
-        #expect(minX <= column + 1)
+        let height = host.view.fittingSize.height
+        #expect(height < 2, "rail update host height is \(height); the button should be absent")
+    }
+
+    @Test func updateAvailableInsertsACompactRailButton() throws {
+        let host = hostView(updateAvailable: true)
+        defer { host.window.orderOut(nil) }
+        host.view.layoutSubtreeIfNeeded()
+        let size = host.view.fittingSize
+        let width = RailUpdateButtonLayout.width(for: Self.theme)
+        let height = RailUpdateButtonLayout.height(for: Self.theme)
+        #expect(abs(size.width - width) <= 1, "button width is \(size.width); expected \(width)")
+        #expect(abs(size.height - height) <= 1, "button height is \(size.height); expected \(height)")
+        #expect(size.height > Self.theme.space.s32)
     }
 
     @Test func debugSimulationForcesBothPublishedStates() {
@@ -76,32 +72,18 @@ struct SidebarUpdateColumnTests {
         #expect(updater.updateAvailable)
     }
 
-    private func hostView(updateAvailable: Bool, probe: Probe) -> (view: NSHostingView<AnyView>, window: NSWindow) {
+    private func hostView(updateAvailable: Bool) -> (view: NSHostingView<AnyView>, window: NSWindow) {
         let root = AnyView(
-            SidebarLeadingUpdateColumn(
-                updateAvailable: updateAvailable,
-                availableVersion: updateAvailable ? "1.2.3" : nil,
-                totalWidth: 240,
-                action: { probe.clicks += 1 }
-            ) {
-                GeometryReader { proxy in
-                    Color.clear
-                        .onAppear {
-                            probe.contentMinX = proxy.frame(in: .named("sidebarUpdateHost")).minX
-                            probe.hostWidth = proxy.size.width
-                        }
-                        .onChange(of: proxy.frame(in: .named("sidebarUpdateHost")).minX) { _, x in
-                            probe.contentMinX = x
-                        }
+            Group {
+                if updateAvailable {
+                    RailUpdateButton(availableVersion: "1.2.3", action: {})
                 }
             }
-            .coordinateSpace(name: "sidebarUpdateHost")
             .environment(\.theme, Self.theme)
-            .frame(width: 240, height: 400)
         )
         let view = NSHostingView(rootView: root)
         let window = NSWindow(
-            contentRect: NSRect(x: -4000, y: -4000, width: 240, height: 400),
+            contentRect: NSRect(x: -4000, y: -4000, width: 44, height: 80),
             styleMask: [.borderless],
             backing: .buffered,
             defer: false

@@ -12012,71 +12012,69 @@ struct ChatView: View {
     /// handoff it needs. Kept out of `chatModeContent` so the layout
     /// expression stays type-checkable.
     private func navigatorRail(width sidebarWidth: CGFloat) -> some View {
-        ChatSidebarUpdateHost(totalWidth: sidebarWidth) { innerWidth in
-            ChatSessionSidebar(
-                sessions: windowState.filteredSessions,
-                agentId: windowState.agentId,
-                width: innerWidth,
-                activeSessionId: session.sessionId,
-                activeOpenTabId: windowState.activeTabId,
-                openChats: windowState.tabs,
-                onSelectOpenChat: { windowState.selectTab(id: $0); closeCompactDrawer() },
-                onCloseOpenChat: { windowState.closeTab(id: $0) },
-                chatSelection: $windowState.chatSelection,
-                showsBatchBar: !windowState.chatPage.isAllChats,
-                onShowAllChats: { windowState.showAllChats($0) },
-                isShowingAllChats: windowState.mainSurface == .chat && windowState.chatPage.isAllChats,
-                onSelect: { data in
-                    windowState.loadSession(data)
-                    isPinnedToBottom = true
-                    closeCompactDrawer()
-                },
-                onNewChatInProject: { project in
-                    windowState.startNewChat(in: project)
-                    isPinnedToBottom = true
-                    closeCompactDrawer()
-                },
-                onStop: { id in
-                    // This window's own run stops directly (the
-                    // hosting surface may not be registered with
-                    // ChatWindowManager); anything else routes
-                    // through the monitor, which prefers the
-                    // registry task so a detached run is also
-                    // marked cancelled.
-                    if session.sessionId == id {
-                        session.stop()
-                    } else {
-                        SessionActivityMonitor.shared.stop(sessionId: id)
-                    }
-                },
-                onOpenInNewTab: { sessionData in
-                    windowState.openSessionInNewTab(sessionData)
-                    closeCompactDrawer()
-                },
-                onNewChatWithAgent: { newAgentId in
-                    windowState.startNewChat(with: newAgentId)
-                    isPinnedToBottom = true
-                    closeCompactDrawer()
-                },
-                workspaceAgentAddress: windowState.workspaceAgentAddress,
-                workspaceAgentWorkspaceId: observedSession.workspaceContext?.workspaceId,
-                onSelectWorkspaceAgent: { address, workspaceId in
-                    windowState.switchToWorkspaceAgent(address: address, workspaceId: workspaceId)
-                    closeCompactDrawer()
-                },
-                activeHostedAgent: {
-                    if case .hosted(let device, let agentId) = ChatTabScope.of(observedSession) {
-                        return (device, agentId)
-                    }
-                    return nil
-                }(),
-                onSelectHostedAgent: { device, agentId in
-                    windowState.switchToHostedAgent(device: device, agentId: agentId)
-                    closeCompactDrawer()
-                },
-                searchFocusRequest: windowState.navigatorSearchFocusRequestID
-            )
-        }
+        ChatSessionSidebar(
+            sessions: windowState.filteredSessions,
+            agentId: windowState.agentId,
+            width: sidebarWidth,
+            activeSessionId: session.sessionId,
+            activeOpenTabId: windowState.activeTabId,
+            openChats: windowState.tabs,
+            onSelectOpenChat: { windowState.selectTab(id: $0); closeCompactDrawer() },
+            onCloseOpenChat: { windowState.closeTab(id: $0) },
+            chatSelection: $windowState.chatSelection,
+            showsBatchBar: !windowState.chatPage.isAllChats,
+            onShowAllChats: { windowState.showAllChats($0) },
+            isShowingAllChats: windowState.mainSurface == .chat && windowState.chatPage.isAllChats,
+            onSelect: { data in
+                windowState.loadSession(data)
+                isPinnedToBottom = true
+                closeCompactDrawer()
+            },
+            onNewChatInProject: { project in
+                windowState.startNewChat(in: project)
+                isPinnedToBottom = true
+                closeCompactDrawer()
+            },
+            onStop: { id in
+                // This window's own run stops directly (the
+                // hosting surface may not be registered with
+                // ChatWindowManager); anything else routes
+                // through the monitor, which prefers the
+                // registry task so a detached run is also
+                // marked cancelled.
+                if session.sessionId == id {
+                    session.stop()
+                } else {
+                    SessionActivityMonitor.shared.stop(sessionId: id)
+                }
+            },
+            onOpenInNewTab: { sessionData in
+                windowState.openSessionInNewTab(sessionData)
+                closeCompactDrawer()
+            },
+            onNewChatWithAgent: { newAgentId in
+                windowState.startNewChat(with: newAgentId)
+                isPinnedToBottom = true
+                closeCompactDrawer()
+            },
+            workspaceAgentAddress: windowState.workspaceAgentAddress,
+            workspaceAgentWorkspaceId: observedSession.workspaceContext?.workspaceId,
+            onSelectWorkspaceAgent: { address, workspaceId in
+                windowState.switchToWorkspaceAgent(address: address, workspaceId: workspaceId)
+                closeCompactDrawer()
+            },
+            activeHostedAgent: {
+                if case .hosted(let device, let agentId) = ChatTabScope.of(observedSession) {
+                    return (device, agentId)
+                }
+                return nil
+            }(),
+            onSelectHostedAgent: { device, agentId in
+                windowState.switchToHostedAgent(device: device, agentId: agentId)
+                closeCompactDrawer()
+            },
+            searchFocusRequest: windowState.navigatorSearchFocusRequestID
+        )
     }
 
     /// Chat mode content - the original ChatView implementation
@@ -14323,6 +14321,7 @@ private struct MainNavigationRail: View {
             destination(.agentMindmap, symbol: AppMenuSymbol.agentMindmap, label: "Agent Mindmap")
             destination(.workflows, symbol: "point.forward.to.point.capsulepath", label: "Workflows")
             Spacer(minLength: 8)
+            RailUpdateButtonHost()
             LessonsRailButton()
             DevicesRailButton()
             NavigationUsageButton()
