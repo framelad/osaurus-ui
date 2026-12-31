@@ -28,14 +28,21 @@ extension ChatWindowState {
         focusComposer()
     }
 
-    /// Records the agent the window is on, and the chat when its
-    /// conversation is showing, so the map blinks them when it opens. Every
-    /// way onto the map calls this first: the shortcut, the rail, the menu
-    /// and the palette.
+    /// Records the agent the chat surface is on, and the chat when its
+    /// conversation is showing, so the map blinks them when it opens. From
+    /// any other surface nothing blinks. Every way onto the map calls this
+    /// first: the shortcut, the rail, the menu, the palette and Back.
     func noteAgentMindmapArrival() {
         guard mainSurface != .agentMindmap else { return }
+        guard mainSurface == .chat else {
+            agentMindmapArrival = nil
+            return
+        }
+        var scope = activeScope
         var chatId: UUID?
-        if mainSurface == .chat, chatPage == .conversation, let tab = activeTab, Self.isStripTab(tab) {
+        if case .allChats(let request) = chatPage, let id = request.agentId {
+            scope = .local(id)
+        } else if chatPage == .conversation, let tab = activeTab, Self.isStripTab(tab) {
             let live = tab.session
             let isChat =
                 live.sessionId.map { ChatSessionsManager.shared.session(for: $0) != nil } ?? false
@@ -43,7 +50,7 @@ extension ChatWindowState {
             if isChat { chatId = live.sessionId ?? tab.id }
         }
         agentMindmapArrival = AgentMindmapArrival(
-            agentKey: AgentMindmapModel.key(for: activeScope), chatId: chatId,
+            agentKey: AgentMindmapModel.key(for: scope), chatId: chatId,
             count: (agentMindmapArrival?.count ?? 0) + 1)
     }
 
@@ -223,7 +230,7 @@ extension ChatWindowState {
     }
 
     /// Whether the clock button shows: an agent configured on this Mac.
-    /// The built-in Osaurus agent has no page of its own, and agents that
+    /// Automations never run the built-in Osaurus agent, and agents that
     /// run elsewhere are configured where they run.
     static func agentMindmapShowsAutomations(_ scope: ChatTabScope) -> Bool {
         guard case .local(let id) = scope, id != Agent.defaultId, let agent = AgentManager.shared.agent(for: id)
@@ -231,8 +238,7 @@ extension ChatWindowState {
         return !agent.isBuiltIn
     }
 
-    /// The clock button: the agent's Automations list in Settings. Back
-    /// returns to the map.
+    /// The clock button: the agent's Automations list in Settings.
     func showAgentAutomationsFromAgentMindmap(_ scope: ChatTabScope) {
         guard case .local(let id) = scope, Self.agentMindmapShowsAutomations(scope) else { return }
         AppDelegate.shared?.showAgentDetail(agentId: id, tab: "automation")

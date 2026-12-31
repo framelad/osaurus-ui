@@ -10,6 +10,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import OsaurusCore
@@ -201,15 +202,23 @@ struct AgentMindmapModelTests {
         // A mouse wheel: one notch in is a step in, one notch out a step out.
         #expect(Camera.scroll(CGSize(width: 0, height: 12), precise: false) == .zoom(factor: Camera.zoomStep))
         #expect(Camera.scroll(CGSize(width: 0, height: -12), precise: false) == .zoom(factor: 1 / Camera.zoomStep))
+        #expect(Camera.scroll(CGSize(width: 12, height: 0), precise: false) == .zoom(factor: 1))
+        // Natural scrolling flips the delta; the same movement still zooms in.
+        #expect(
+            Camera.scroll(CGSize(width: 0, height: -12), precise: false, inverted: true)
+                == .zoom(factor: Camera.zoomStep))
         // A trackpad: 100 points of scrolling in doubles the zoom, and back halves it.
-        guard case .zoom(let inward) = Camera.scroll(CGSize(width: 3, height: -100), precise: true),
-            case .zoom(let outward) = Camera.scroll(CGSize(width: 0, height: 50), precise: true)
+        guard case .zoom(let inward) = Camera.scroll(CGSize(width: 3, height: 100), precise: true),
+            case .zoom(let outward) = Camera.scroll(CGSize(width: 0, height: -50), precise: true)
         else {
             Issue.record("a vertical scroll zooms")
             return
         }
         #expect(abs(inward - 2) < 0.0001)
         #expect(abs(outward - 0.7071) < 0.0001)
+        #expect(
+            Camera.scroll(CGSize(width: 0, height: -100), precise: true, inverted: true)
+                == Camera.scroll(CGSize(width: 0, height: 100), precise: true))
         // A sideways swipe moves the map, unless ⌘ is held.
         let sideways = CGSize(width: 40, height: 5)
         #expect(Camera.scroll(sideways, precise: true) == .pan(sideways))
@@ -217,6 +226,25 @@ struct AgentMindmapModelTests {
             Issue.record("⌘-scroll zooms")
             return
         }
+    }
+
+    @Test func santaStandsClearOfTheAgents() {
+        let size = CGSize(width: 1200, height: 650)
+        let home = AgentMindmapScene.santaFrame(in: size, avoiding: [])
+        #expect(home.midX < size.width / 2 && home.height > size.height * 0.35)
+        let moved = AgentMindmapScene.santaFrame(in: size, avoiding: [home])
+        #expect(!moved.intersects(home))
+        #expect(CGRect(origin: .zero, size: size).contains(moved))
+    }
+
+    @Test func matrixGlyphsAreResolvedOnce() {
+        #expect(AgentMindmapMatrixGlyphs.outlines.count == AgentMindmapMatrixGlyphs.characters.count)
+        #expect(AgentMindmapMatrixGlyphs.outlines.allSatisfy { !$0.isEmpty })
+    }
+
+    @Test func platesOverASceneAreOpaque() {
+        let plate = NSColor(AgentMindmapBackground.plate(Color.gray.opacity(0.3)))
+        #expect(plate.alphaComponent == 1)
     }
 
     @Test func zoomingNeverLosesTheMap() {
@@ -439,6 +467,35 @@ struct AgentMindmapWindowTests {
             // Already on the map: nothing new to blink.
             window.showMainSurface(.agentMindmap)
             #expect(window.agentMindmapArrival?.count == 3)
+
+            // All chats filtered to one agent blinks that agent.
+            window.showAllChatsFromAgentMindmap(.local(Agent.defaultId))
+            window.toggleAgentMindmap()
+            #expect(window.agentMindmapArrival?.agentKey == AgentMindmapModel.key(for: .local(Agent.defaultId)))
+            #expect(window.agentMindmapArrival?.chatId == nil)
+        }
+    }
+
+    @Test func onlyTheChatSurfaceBlinks() async throws {
+        try await ChatHistoryTestStorage.run {
+            let window = ChatWindowState(windowId: UUID(), agentId: Agent.defaultId)
+            defer { window.cleanup() }
+            window.session.turns.append(ChatTurn(role: .user, content: "hello"))
+            for surface in [ChatWindowState.MainSurface.home, .insights, .help] {
+                window.showMainSurfaceFromRail(.chat)
+                window.toggleAgentMindmap()
+                #expect(window.agentMindmapArrival != nil)
+
+                window.showMainSurfaceFromRail(surface)
+                window.toggleAgentMindmap()
+                #expect(window.showsAgentMindmap)
+                #expect(window.agentMindmapArrival == nil, "nothing blinks coming from \(surface)")
+
+                // Back from another surface is not coming from chat either.
+                window.showMainSurface(surface)
+                #expect(window.returnToPreviousSurface())
+                #expect(window.showsAgentMindmap && window.agentMindmapArrival == nil)
+            }
         }
     }
 
@@ -466,6 +523,20 @@ struct AgentMindmapWindowTests {
         #expect(AgentMindmapBackgroundStore(defaults: defaults).background == .stars)
         store.choose(.none)
         #expect(AgentMindmapBackgroundStore(defaults: defaults).background == .none)
+
+        // A scene's button turns it on, another switches, the active one turns it off.
+        store.toggle(.matrix)
+        #expect(AgentMindmapBackgroundStore(defaults: defaults).background == .matrix)
+        store.toggle(.snow)
+        #expect(store.background == .snow)
+        store.toggle(.snow)
+        #expect(store.background == .none)
+        #expect(AgentMindmapBackgroundStore(defaults: defaults).background == .none)
+        #expect(AgentMindmapBackground.scenes.count == 6)
+        #expect(Set(AgentMindmapBackground.scenes.map(\.symbol)).count == 6)
+        for scene in AgentMindmapBackground.scenes {
+            #expect(NSImage(systemSymbolName: scene.symbol, accessibilityDescription: nil) != nil)
+        }
         defaults.set("sunset", forKey: AgentMindmapBackgroundStore.defaultsKey)
         #expect(AgentMindmapBackgroundStore(defaults: defaults).background == .none, "an unknown name falls back")
     }

@@ -291,7 +291,7 @@ enum AgentMindmapLayout {
 
 // MARK: - Camera
 
-/// Where the chat window was when the Agent Mindmap opened, counted so
+/// Where the chat surface was when the Agent Mindmap opened, counted so
 /// each opening blinks again: the agent, and the chat if one was showing.
 struct AgentMindmapArrival: Equatable {
     let agentKey: String
@@ -313,10 +313,11 @@ struct AgentMindmapZoomRequest: Equatable {
 /// Which part of the map is on screen: the map point at the viewport's
 /// center, and the zoom.
 struct AgentMindmapCamera: Equatable {
-    /// How the map answers scrolling. Scrolling in, the way that moves down
-    /// a page, zooms in; scrolling out zooms out. A mouse wheel moves in
-    /// lines, one zoom step a notch. A trackpad's precise scroll zooms
-    /// continuously, and pans sideways when the swipe is mostly horizontal.
+    /// How the map answers scrolling. Rolling the wheel or moving fingers
+    /// up, away from the person, zooms in; down zooms out. A mouse wheel
+    /// moves in lines, one zoom step a notch. A trackpad's precise scroll
+    /// zooms continuously, and pans sideways when the swipe is mostly
+    /// horizontal.
     enum Scroll: Equatable {
         case zoom(factor: CGFloat)
         case pan(CGSize)
@@ -325,10 +326,17 @@ struct AgentMindmapCamera: Equatable {
     /// Points of precise scrolling that double the zoom.
     static let preciseScrollDoubling: CGFloat = 100
 
-    static func scroll(_ delta: CGSize, precise: Bool, command: Bool = false) -> Scroll {
-        if !precise { return .zoom(factor: delta.height < 0 ? 1 / zoomStep : zoomStep) }
+    /// `inverted` is `NSEvent.isDirectionInvertedFromDevice`: with natural
+    /// scrolling on, the delta is flipped, and zooming undoes that so the
+    /// same movement always zooms the same way. Panning keeps the delta.
+    static func scroll(_ delta: CGSize, precise: Bool, command: Bool = false, inverted: Bool = false) -> Scroll {
+        let up = inverted ? -delta.height : delta.height
+        if !precise {
+            guard up != 0 else { return .zoom(factor: 1) }
+            return .zoom(factor: up > 0 ? zoomStep : 1 / zoomStep)
+        }
         guard command || abs(delta.height) >= abs(delta.width) else { return .pan(delta) }
-        return .zoom(factor: exp(-delta.height / preciseScrollDoubling * log(2)))
+        return .zoom(factor: exp(up / preciseScrollDoubling * log(2)))
     }
 
     var center: CGPoint = .zero

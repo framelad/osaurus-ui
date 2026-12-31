@@ -482,8 +482,8 @@ final class ChatWindowState: ObservableObject {
     /// The last ⌘+ / ⌘− / ⌘0 pressed on the Agent Mindmap. Each press counts
     /// up, so the page sees two equal presses in a row as two.
     @Published var agentMindmapZoom: AgentMindmapZoomRequest?
-    /// What the map blinks when it opens: the agent the chat window was on,
-    /// and its chat when one was showing. Each opening counts up.
+    /// What the map blinks when it opens from the chat surface: its agent,
+    /// and its chat when one was showing. Nil from every other surface.
     @Published var agentMindmapArrival: AgentMindmapArrival?
     @Published var mainSurface: MainSurface = .chat {
         willSet {

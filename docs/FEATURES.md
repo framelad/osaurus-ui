@@ -874,7 +874,7 @@ Write plugin scripts beside `plugin.json` before registration; the registrar pac
 - Session history with sidebar navigation
 - **Tabs** — a tab strip in the title bar holds the chats opened in the window across agents, leaving out background runs until opened; **Open in New Tab** in a chat's menu, drag to reorder, and tabs come back after relaunch
 - **Command palette** — **⌘K** searches chats by title, agent and message text, runs commands, and switches to the chosen chat from anywhere in the window
-- **Agent Mindmap** — **⇧⌘K** or the navigation rail shows every agent in a circle with its chats as clouds and up to four of its Action Bar quick actions; running agents glow, and dragged positions are remembered; scroll, double-click, pinch, **⌘+** / **⌘−** zoom it and **⌘0** resets the view; opening it blinks the agent and chat you came from, and a clock beside each agent opens its Automations in Settings; a header button picks one of six background scenes or none
+- **Agent Mindmap** — **⇧⌘K** or the navigation rail shows every agent in a circle with its chats as clouds and up to four of its Action Bar quick actions; running agents glow, and dragged positions are remembered; scroll, double-click, pinch, **⌘+** / **⌘−** zoom it and **⌘0** resets the view; opening it from Chat blinks the agent and chat you came from, and a clock beside each custom agent opens its Automations in Settings; six header buttons turn background scenes on and off
 - Per-session model selection
 - Context token estimation display
 - Auto-generated titles from first message

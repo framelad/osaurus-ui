@@ -51,8 +51,14 @@ private enum AgentMindmapMetrics {
     static let dragThreshold: CGFloat = 4
     static let zoomReadoutWidth: CGFloat = 40
     static let wheelLine: CGFloat = 12
-    static let clockSide: CGFloat = 18
-    static let clockGap: CGFloat = 12
+    static let clockSide: CGFloat = 20
+    /// How thick the ring and cloud edge draw while they blink.
+    static let blinkWidth: CGFloat = 4
+}
+
+/// The opaque color under everything the map draws over a scene.
+private func agentMindmapPlate(_ theme: any ThemeProtocol) -> Color {
+    AgentMindmapBackground.plate(theme.surface.canvas)
 }
 
 struct AgentMindmapPage: View {
@@ -118,8 +124,20 @@ struct AgentMindmapPage: View {
 
     // MARK: Header
 
+    /// One button per scene while the window has room for them; a menu in
+    /// their place when it is too narrow.
     private func header(_ resting: [String: CGPoint]) -> some View {
         let zoom = shownCamera(resting, in: viewport).zoom
+        return ViewThatFits(in: .horizontal) {
+            headerRow(resting, zoom: zoom, compact: false)
+            headerRow(resting, zoom: zoom, compact: true)
+        }
+        .padding(.horizontal, MainPageLayout.horizontalInset(theme))
+        .padding(.top, theme.space.s12)
+        .padding(.bottom, theme.space.s8)
+    }
+
+    private func headerRow(_ resting: [String: CGPoint], zoom: CGFloat, compact: Bool) -> some View {
         let working = nodes.filter { $0.status == .working }.count
         return HStack(alignment: .center, spacing: theme.space.s8) {
             VStack(alignment: .leading, spacing: theme.space.s2) {
@@ -134,13 +152,32 @@ struct AgentMindmapPage: View {
                             .fixedSize()
                     }
                 }
+                .fixedSize(horizontal: !compact, vertical: false)
                 Text(verbatim: subtitle)
                     .textStyle(.caption)
                     .foregroundStyle(theme.text.secondary)
                     .lineLimit(1)
+                    // Only the title decides whether the buttons fit.
+                    .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
             }
-            Spacer(minLength: theme.space.s8)
-            backgroundMenu
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.trailing, theme.space.s8)
+            if compact {
+                backgroundMenu
+            } else {
+                HStack(spacing: theme.space.s4) {
+                    ForEach(AgentMindmapBackground.scenes) { scene in
+                        AgentMindmapBackgroundButton(scene: scene, isOn: background.background == scene) {
+                            background.toggle(scene)
+                        }
+                    }
+                }
+                .fixedSize()
+                .padding(.trailing, theme.space.s8)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(Text(verbatim: L("Background")))
+                .accessibilityIdentifier("agentMindmap.backgrounds")
+            }
             if layout.isCustomized {
                 SettingsButton(.secondary, "Reset Layout", icon: "arrow.counterclockwise", size: .compact) {
                     withAnimation(theme.motion.springAnimation) {
@@ -172,14 +209,11 @@ struct AgentMindmapPage: View {
             }
             .fixedSize()
         }
-        .padding(.horizontal, MainPageLayout.horizontalInset(theme))
-        .padding(.top, theme.space.s12)
-        .padding(.bottom, theme.space.s8)
     }
 
-    /// Picks a background scene, or turns it off.
+    /// The scenes in a menu, for a window too narrow for their buttons.
     private var backgroundMenu: some View {
-        Menu {
+        SettingsOverflowMenu(icon: background.background.symbol, help: "Background", size: .compact) {
             ForEach(AgentMindmapBackground.allCases) { choice in
                 Button {
                     background.choose(choice)
@@ -187,19 +221,11 @@ struct AgentMindmapPage: View {
                     if choice == background.background {
                         Label(choice.title, systemImage: "checkmark")
                     } else {
-                        Text(verbatim: choice.title)
+                        Label(choice.title, systemImage: choice.symbol)
                     }
                 }
             }
-        } label: {
-            Image(systemName: "photo")
-                .glyphSize(.footnote, weight: .medium)
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(Text(verbatim: L("Background")))
-        .accessibilityLabel(Text(verbatim: L("Background")))
         .accessibilityValue(Text(verbatim: background.background.title))
         .accessibilityIdentifier("agentMindmap.background")
     }
@@ -222,14 +248,16 @@ struct AgentMindmapPage: View {
             if background.background == .none {
                 WorkflowCanvasGrid()
             } else {
-                AgentMindmapBackgroundView(background: background.background)
+                AgentMindmapBackgroundView(
+                    background: background.background,
+                    covered: background.background == .snow ? covered(resting, in: size) : [])
             }
             Color.clear
                 .contentShape(Rectangle())
                 .gesture(panGesture(resting, in: size))
                 .simultaneousGesture(doubleClickGesture(resting, in: size))
                 .accessibilityHidden(true)
-            AgentMindmapLinks(nodes: nodes, positions: placed, camera: shown)
+            AgentMindmapLinks(nodes: nodes, positions: placed, camera: shown, onScene: background.background != .none)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             if nodes.count > 1 {
@@ -242,7 +270,7 @@ struct AgentMindmapPage: View {
                 AgentMindmapCluster(
                     node: node,
                     isDragging: drag?.key == node.id,
-                    background: background.background,
+                    onScene: background.background != .none,
                     blinksAgent: blinkOn && arrival?.agentKey == node.id,
                     blinkingChat: blinkOn && arrival?.agentKey == node.id ? arrival?.chatId : nil,
                     onOpen: { windowState.openAgentFromAgentMindmap(node.scope) },
@@ -266,8 +294,8 @@ struct AgentMindmapPage: View {
         .coordinateSpace(.named(AgentMindmapMetrics.space))
         .simultaneousGesture(pinchGesture(resting, in: size))
         .background(
-            AgentMindmapScrollMonitor { delta, precise, command, location in
-                scroll(delta, precise: precise, command: command, at: location, resting: resting, in: size)
+            AgentMindmapScrollMonitor { scroll, location in
+                apply(scroll, at: location, resting: resting, in: size)
             }
         )
         .onChange(of: windowState.agentMindmapZoom) { _, request in
@@ -277,11 +305,35 @@ struct AgentMindmapPage: View {
         }
     }
 
+    /// The screen areas agents fill when the map fits the window. Measured
+    /// on the fit, so a scene's subject stays put while the map pans.
+    private func covered(_ resting: [String: CGPoint], in size: CGSize) -> [CGRect] {
+        let fit = AgentMindmapCamera.fitting(AgentMindmapLayout.bounds(of: resting.values), in: size)
+        typealias Layout = AgentMindmapLayout
+        return nodes.flatMap { node -> [CGRect] in
+            let point = resting[node.id] ?? .zero
+            func area(_ offset: CGPoint, _ extent: CGSize) -> CGRect {
+                let center = fit.toScreen(CGPoint(x: point.x + offset.x, y: point.y + offset.y), in: size)
+                let w = extent.width * fit.zoom, h = extent.height * fit.zoom
+                return CGRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h)
+            }
+            return [
+                area(.zero, CGSize(width: Layout.ringDiameter, height: Layout.ringDiameter)),
+                area(CGPoint(x: 0, y: (Layout.nameY + Layout.statusY) / 2), CGSize(width: Layout.actionSize.width, height: 40)),
+            ] + Layout.cloudOffsets(count: node.cloudCount).map { area($0, Layout.cloudSize) }
+                + Layout.actionOffsets(count: node.actions.count).map { area($0, Layout.actionSize) }
+        }
+    }
+
     /// Blinks the arrived-from agent, and its chat, on and off a few times.
     /// Reduce Motion holds them lit for the same span instead.
     private func blink() async {
+        blinkOn = false
         guard arrival != nil else { return }
-        let step = Duration.milliseconds(220)
+        let step = Duration.milliseconds(260)
+        // Let the page fade in, so the first blink is seen.
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
         if reduceMotion {
             blinkOn = true
             try? await Task.sleep(for: step * (2 * AgentMindmapArrival.blinks))
@@ -303,7 +355,12 @@ struct AgentMindmapPage: View {
             .glyphSize(.large, weight: .medium)
             .foregroundStyle(theme.text.secondary)
             .frame(width: AgentMindmapLayout.hubDiameter, height: AgentMindmapLayout.hubDiameter)
-            .background(Circle().fill(theme.surface.raised))
+            .background {
+                ZStack {
+                    Circle().fill(agentMindmapPlate(theme))
+                    Circle().fill(theme.surface.raised)
+                }
+            }
             .overlay(Circle().strokeBorder(theme.border.strong, lineWidth: theme.stroke.default))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -376,14 +433,14 @@ struct AgentMindmapPage: View {
             .onEnded { _ in pinchStart = nil }
     }
 
-    private func scroll(
-        _ delta: CGSize, precise: Bool, command: Bool, at location: CGPoint, resting: [String: CGPoint], in size: CGSize
+    private func apply(
+        _ scroll: AgentMindmapCamera.Scroll, at location: CGPoint, resting: [String: CGPoint], in size: CGSize
     ) -> Bool {
         guard !windowState.isCommandPalettePresented,
             ThemedAlertCenter.shared.active(for: .chat(windowState.windowId)) == nil
         else { return false }
         let shown = shownCamera(resting, in: size)
-        switch AgentMindmapCamera.scroll(delta, precise: precise, command: command) {
+        switch scroll {
         case .zoom(let factor):
             guard factor != 1 else { return true }
             camera = shown.zoomed(to: shown.zoom * factor, around: location, in: size)
@@ -394,6 +451,43 @@ struct AgentMindmapPage: View {
     }
 }
 
+// MARK: - Background buttons
+
+/// Turns one background scene on, or off when it is the one showing.
+private struct AgentMindmapBackgroundButton: View {
+    let scene: AgentMindmapBackground
+    let isOn: Bool
+    let toggle: () -> Void
+
+    @Environment(\.theme) private var theme
+    @State private var isHovered = false
+
+    var body: some View {
+        let side = theme.controlSize.compactHeight
+        let shape = RoundedRectangle(cornerRadius: theme.radius.medium, style: .continuous)
+        let look = isOn
+            ? theme.action.primary[isHovered ? .hover : .default]
+            : theme.action.secondary[isHovered ? .hover : .default]
+        Button(action: toggle) {
+            Image(systemName: scene.symbol)
+                .glyphSize(.label, weight: isOn ? .semibold : .medium)
+                .foregroundStyle(isOn ? look.foreground : theme.text.secondary)
+                .frame(width: side, height: side)
+                .background(shape.fill(look.background))
+                .overlay(shape.strokeBorder(isOn ? look.background : theme.action.border, lineWidth: theme.stroke.default))
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(theme.motion.quick, value: isHovered)
+        .help(Text(verbatim: isOn ? L("Turn Off \(scene.title)") : scene.title))
+        .accessibilityLabel(Text(verbatim: scene.title))
+        .accessibilityValue(Text(verbatim: isOn ? L("On") : L("Off")))
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("agentMindmap.background.\(scene.rawValue)")
+    }
+}
+
 // MARK: - Links
 
 /// The lines from the hub to each agent and from each agent to its clouds.
@@ -401,6 +495,7 @@ private struct AgentMindmapLinks: View {
     let nodes: [AgentMindmapModel.Node]
     let positions: [String: CGPoint]
     let camera: AgentMindmapCamera
+    let onScene: Bool
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -417,7 +512,20 @@ private struct AgentMindmapLinks: View {
         let warning = theme.status.warning.foreground
         let width = max(1, CGFloat(theme.stroke.focus) * camera.zoom)
         let camera = camera
+        let casing = onScene ? agentMindmapPlate(theme) : nil
         return Canvas { context, size in
+            // Over a scene each line runs on a wider strip of canvas.
+            func stroke(_ path: Path, _ color: Color, _ lineWidth: CGFloat, _ opacity: Double) {
+                var layer = context
+                if let casing {
+                    context.stroke(
+                        path, with: .color(casing), style: StrokeStyle(lineWidth: lineWidth + 3, lineCap: .round))
+                    layer.opacity = max(opacity, 0.8)
+                } else {
+                    layer.opacity = opacity
+                }
+                layer.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+            }
             let hub = camera.toScreen(.zero, in: size)
             func color(_ status: SessionActivityMonitor.Status?, _ ink: Color) -> Color {
                 switch status {
@@ -436,11 +544,7 @@ private struct AgentMindmapLinks: View {
                         link.anchor == link.point
                         ? CGPoint(x: (hub.x + end.x) / 2, y: hub.y) : CGPoint(x: end.x, y: hub.y)
                     path.addQuadCurve(to: end, control: bend)
-                    var layer = context
-                    layer.opacity = link.status == nil ? 0.55 : 1
-                    layer.stroke(
-                        path, with: .color(color(link.status, link.ink)),
-                        style: StrokeStyle(lineWidth: width * 1.5, lineCap: .round))
+                    stroke(path, color(link.status, link.ink), width * 1.5, link.status == nil ? 0.55 : 1)
                 }
                 for (index, offset) in link.clouds.enumerated() {
                     let end = camera.toScreen(
@@ -449,11 +553,7 @@ private struct AgentMindmapLinks: View {
                     var path = Path()
                     path.move(to: center)
                     path.addQuadCurve(to: end, control: CGPoint(x: center.x, y: end.y))
-                    var layer = context
-                    layer.opacity = status == nil ? 0.4 : 1
-                    layer.stroke(
-                        path, with: .color(color(status, link.ink)),
-                        style: StrokeStyle(lineWidth: width, lineCap: .round))
+                    stroke(path, color(status, link.ink), width, status == nil ? 0.4 : 1)
                 }
             }
         }
@@ -475,8 +575,8 @@ private struct AgentMindmapLinks: View {
 private struct AgentMindmapCluster: View {
     let node: AgentMindmapModel.Node
     let isDragging: Bool
-    /// The chosen background scene, or none.
-    var background: AgentMindmapBackground = .none
+    /// A background scene is showing behind the map.
+    var onScene = false
     /// The map opened from this agent: its ring and name blink.
     var blinksAgent = false
     /// The chat the window was showing, when it belongs to this agent.
@@ -513,20 +613,22 @@ private struct AgentMindmapCluster: View {
                         AgentMindmapCloud(
                             title: chat.title, detail: Self.detail(chat), status: chat.status,
                             isPinned: chat.isPinned, ink: ink, wash: wash, help: chat.title,
-                            blinks: chat.id == blinkingChat
+                            blinks: chat.id == blinkingChat, onScene: onScene,
+                            identifier: "agentMindmap.chat.\(chat.title)"
                         ) { onOpenChat(chat.id) }
                     } else {
                         AgentMindmapCloud(
                             title: L("+\(node.hiddenChatCount) more"), detail: L("All chats"), status: nil,
                             isPinned: false, ink: ink, wash: wash, help: L("All \(node.chats.count) chats"),
-                            blinks: chatIsHidden,
+                            blinks: chatIsHidden, onScene: onScene,
+                            identifier: "agentMindmap.chat.more.\(node.badge.name)",
                             action: onShowAll)
                     }
                 }
                 .offset(x: offset.x, y: offset.y)
             }
             ForEach(Array(node.actions.enumerated()), id: \.offset) { index, action in
-                AgentMindmapActionButton(action: action, ink: ink) { onAction(action) }
+                AgentMindmapActionButton(action: action, ink: ink, onScene: onScene) { onAction(action) }
                     .offset(x: actionOffsets[index].x, y: actionOffsets[index].y)
             }
             handle
@@ -567,11 +669,19 @@ private struct AgentMindmapCluster: View {
 
     /// The avatar and name: click to open the agent, drag to move it.
     private var handle: some View {
-        ZStack {
+        let plate = agentMindmapPlate(theme)
+        return ZStack {
             ZStack {
+                if onScene {
+                    Circle()
+                        .fill(plate)
+                        .overlay(Circle().strokeBorder(theme.border.strong, lineWidth: theme.stroke.default))
+                        .frame(width: Layout.ringDiameter, height: Layout.ringDiameter)
+                }
                 if blinksAgent {
                     Circle()
-                        .strokeBorder(theme.border.focus, lineWidth: theme.stroke.focus * 2)
+                        .fill(theme.action.primary.default.background)
+                        .overlay(Circle().strokeBorder(theme.border.focus, lineWidth: AgentMindmapMetrics.blinkWidth))
                         .frame(width: Layout.ringDiameter, height: Layout.ringDiameter)
                 } else if let status = node.status {
                     AgentMindmapGlow(status: status)
@@ -590,7 +700,7 @@ private struct AgentMindmapCluster: View {
                     borderWidth: 2,
                     followsLibrarySize: false
                 )
-                .background(Circle().fill(theme.surface.canvas))
+                .background(Circle().fill(plate))
                 .scaleEffect(isDragging ? 1.08 : 1)
                 .animation(theme.motion.quick, value: isDragging)
             }
@@ -598,30 +708,9 @@ private struct AgentMindmapCluster: View {
             .contentShape(Circle())
             .modifier(handleInput)
 
-            VStack(spacing: theme.space.s0) {
-                Text(verbatim: node.badge.name)
-                    .textStyle(.label, weight: 600)
-                    .foregroundStyle(blinksAgent ? theme.border.focus : theme.text.primary)
-                Text(verbatim: statusLine)
-                    .textStyle(.footnote, weight: node.status == nil ? nil : 500)
-                    .foregroundStyle(statusColor)
-            }
-            .lineLimit(1)
-            .padding(.horizontal, theme.space.s6)
-            .background {
-                // On a scene, a plate behind the name keeps it readable.
-                if background != .none {
-                    RoundedRectangle(cornerRadius: theme.radius.small).fill(theme.surface.canvas)
-                }
-            }
-            .contentShape(Rectangle())
-            .modifier(handleInput)
-            .frame(maxWidth: Layout.labelWidth)
-            .offset(y: (Layout.nameY + Layout.statusY) / 2)
-            if ChatWindowState.agentMindmapShowsAutomations(node.scope) {
-                automationsButton
-                    .offset(x: nameWidth / 2 + AgentMindmapMetrics.clockGap, y: Layout.nameY)
-            }
+            labels(plate: plate)
+                .frame(maxWidth: Layout.labelWidth)
+                .offset(y: (Layout.nameY + Layout.statusY) / 2)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: node.badge.name))
@@ -631,11 +720,43 @@ private struct AgentMindmapCluster: View {
         .accessibilityIdentifier("agentMindmap.agent.\(node.badge.name)")
     }
 
-    /// Roughly how wide the name draws, to set the clock just past it.
-    private var nameWidth: CGFloat {
-        let font = NSFont.systemFont(ofSize: theme.scaledTextStyle(.label).size, weight: .semibold)
-        let width = (node.badge.name as NSString).size(withAttributes: [.font: font]).width
-        return min(width, Layout.labelWidth)
+    /// The name with its clock beside it, and the status under them. The
+    /// drag gesture sits behind the text, so the clock keeps its own click.
+    private func labels(plate: Color) -> some View {
+        let lit = theme.action.primary.default
+        let shape = RoundedRectangle(cornerRadius: theme.radius.medium, style: .continuous)
+        return VStack(spacing: theme.space.s0) {
+            HStack(spacing: theme.space.s4) {
+                Text(verbatim: node.badge.name)
+                    .textStyle(.label, weight: 600)
+                    .foregroundStyle(blinksAgent ? lit.foreground : theme.text.primary)
+                    .allowsHitTesting(false)
+                if ChatWindowState.agentMindmapShowsAutomations(node.scope) {
+                    automationsButton
+                }
+            }
+            Text(verbatim: statusLine)
+                .textStyle(.footnote, weight: node.status == nil ? nil : 500)
+                .foregroundStyle(blinksAgent ? lit.foreground : statusColor)
+                .allowsHitTesting(false)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, theme.space.s8)
+        .padding(.vertical, theme.space.s2)
+        .background {
+            ZStack {
+                // On a scene, a plate behind the name keeps it readable.
+                if blinksAgent {
+                    shape.fill(plate)
+                    shape.fill(lit.background)
+                } else if onScene {
+                    shape.fill(plate)
+                    shape.strokeBorder(theme.border.strong, lineWidth: theme.stroke.default)
+                }
+                shape.fill(Color.clear).contentShape(shape)
+            }
+            .modifier(handleInput)
+        }
     }
 
     /// Opens the agent's Automations list in Settings.
@@ -645,7 +766,12 @@ private struct AgentMindmapCluster: View {
                 .glyphSize(.footnote, weight: .medium)
                 .foregroundStyle(theme.text.secondary)
                 .frame(width: AgentMindmapMetrics.clockSide, height: AgentMindmapMetrics.clockSide)
-                .background(Circle().fill(theme.surface.raised))
+                .background {
+                    ZStack {
+                        Circle().fill(agentMindmapPlate(theme))
+                        Circle().fill(theme.surface.raised)
+                    }
+                }
                 .overlay(Circle().strokeBorder(theme.border.default, lineWidth: theme.stroke.default))
                 .contentShape(Circle())
         }
@@ -755,6 +881,8 @@ private struct AgentMindmapCloud: View {
     let help: String
     /// The map opened from this chat: the cloud blinks.
     var blinks = false
+    var onScene = false
+    var identifier = ""
     let action: () -> Void
 
     @Environment(\.theme) private var theme
@@ -765,7 +893,7 @@ private struct AgentMindmapCloud: View {
         switch status {
         case .working?: return theme.status.info.foreground
         case .waitingForInput?: return theme.status.warning.foreground
-        case nil: return isHovered ? ink : theme.border.default
+        case nil: return isHovered ? ink : onScene ? theme.border.strong : theme.border.default
         }
     }
 
@@ -779,11 +907,12 @@ private struct AgentMindmapCloud: View {
 
     var body: some View {
         let size = AgentMindmapLayout.cloudSize
+        let lit = theme.action.primary.default
         Button(action: action) {
             VStack(spacing: theme.space.s0) {
                 Text(verbatim: title)
                     .textStyle(.footnote, weight: 500)
-                    .foregroundStyle(theme.text.primary)
+                    .foregroundStyle(blinks ? lit.foreground : theme.text.primary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -797,7 +926,7 @@ private struct AgentMindmapCloud: View {
                     Text(verbatim: detail)
                         .textStyle(.micro)
                 }
-                .foregroundStyle(status == nil ? theme.text.secondary : edge)
+                .foregroundStyle(blinks ? lit.foreground : status == nil ? theme.text.secondary : edge)
                 .lineLimit(1)
             }
             .padding(.horizontal, theme.space.s14)
@@ -805,12 +934,20 @@ private struct AgentMindmapCloud: View {
             .frame(width: size.width, height: size.height)
             .background {
                 ZStack {
-                    AgentMindmapCloudShape().fill(theme.surface.canvas)
+                    AgentMindmapCloudShape().fill(agentMindmapPlate(theme))
                     AgentMindmapCloudShape().fill(theme.surface.raised)
-                    AgentMindmapCloudShape().fill(fill)
-                        .opacity(status != nil || isHovered ? 1 : 0.6)
+                    if blinks {
+                        AgentMindmapCloudShape().fill(lit.background)
+                    } else {
+                        AgentMindmapCloudShape().fill(fill)
+                            .opacity(status != nil || isHovered ? 1 : 0.6)
+                    }
                     AgentMindmapCloudShape()
-                        .stroke(edge, lineWidth: status == nil && !blinks ? theme.stroke.default : theme.stroke.focus)
+                        .stroke(
+                            edge,
+                            lineWidth: blinks
+                                ? AgentMindmapMetrics.blinkWidth
+                                : status == nil ? theme.stroke.default : theme.stroke.focus)
                 }
             }
             .contentShape(AgentMindmapCloudShape())
@@ -820,7 +957,10 @@ private struct AgentMindmapCloud: View {
         .animation(theme.motion.quick, value: isHovered)
         .pointerStyle(.link)
         .help(Text(verbatim: help))
+        .scaleEffect(blinks ? 1.08 : 1)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(Text(verbatim: blinks ? L("Highlighted") : ""))
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -846,6 +986,7 @@ struct AgentMindmapCloudShape: Shape {
 private struct AgentMindmapActionButton: View {
     let action: AgentQuickAction
     let ink: Color
+    var onScene = false
     let run: () -> Void
 
     @Environment(\.theme) private var theme
@@ -861,7 +1002,7 @@ private struct AgentMindmapActionButton: View {
                     .accessibilityHidden(true)
                 Text(verbatim: action.text)
                     .textStyle(.footnote, weight: 500)
-                    .foregroundStyle(isHovered ? theme.text.primary : theme.text.secondary)
+                    .foregroundStyle(isHovered || onScene ? theme.text.primary : theme.text.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -869,10 +1010,11 @@ private struct AgentMindmapActionButton: View {
             .frame(width: size.width, height: size.height)
             .background {
                 ZStack {
-                    Capsule().fill(theme.surface.canvas)
+                    Capsule().fill(agentMindmapPlate(theme))
                     Capsule().fill(theme.action.secondary[isHovered ? .hover : .default].background)
                     Capsule().strokeBorder(
-                        isHovered ? theme.border.strong : theme.action.border, lineWidth: theme.stroke.default)
+                        isHovered || onScene ? theme.border.strong : theme.action.border,
+                        lineWidth: theme.stroke.default)
                 }
             }
             .contentShape(Capsule())
@@ -888,10 +1030,11 @@ private struct AgentMindmapActionButton: View {
 // MARK: - Scrolling
 
 /// Hands scroll wheel and trackpad scrolling over the map to the camera.
-/// The callback gets the delta, whether it is precise, whether ⌘ is held,
-/// and the pointer, in the map's coordinates.
+/// The callback gets what the scroll asks for and the pointer, in the
+/// map's coordinates.
 private struct AgentMindmapScrollMonitor: NSViewRepresentable {
-    let onScroll: (CGSize, Bool, Bool, CGPoint) -> Bool
+    typealias Handler = (AgentMindmapCamera.Scroll, CGPoint) -> Bool
+    let onScroll: Handler
 
     func makeNSView(context: Context) -> MonitorView { MonitorView() }
 
@@ -904,7 +1047,7 @@ private struct AgentMindmapScrollMonitor: NSViewRepresentable {
     }
 
     final class MonitorView: NSView {
-        var onScroll: (CGSize, Bool, Bool, CGPoint) -> Bool = { _, _, _, _ in false }
+        var onScroll: Handler = { _, _ in false }
         private var monitor: Any?
 
         override var isFlipped: Bool { true }
@@ -932,8 +1075,10 @@ private struct AgentMindmapScrollMonitor: NSViewRepresentable {
             let precise = event.hasPreciseScrollingDeltas
             let scale = precise ? 1 : AgentMindmapMetrics.wheelLine
             let delta = CGSize(width: event.scrollingDeltaX * scale, height: event.scrollingDeltaY * scale)
-            let command = event.modifierFlags.contains(.command)
-            return onScroll(delta, precise, command, location)
+            let scroll = AgentMindmapCamera.scroll(
+                delta, precise: precise, command: event.modifierFlags.contains(.command),
+                inverted: event.isDirectionInvertedFromDevice)
+            return onScroll(scroll, location)
         }
     }
 }

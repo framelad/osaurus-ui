@@ -73,6 +73,22 @@ enum AgentMindmapBackground: String, CaseIterable, Identifiable {
         case .stars: L("Starry Sky")
         }
     }
+
+    /// The scenes a person can turn on, in the header's order.
+    static let scenes = allCases.filter { $0 != .none }
+
+    /// The SF Symbol on the scene's header button.
+    var symbol: String {
+        switch self {
+        case .none: "photo"
+        case .extinction: "flame"
+        case .flowers: "camera.macro"
+        case .matrix: "chevron.left.forwardslash.chevron.right"
+        case .snow: "snowflake"
+        case .reef: "fish"
+        case .stars: "moon.stars"
+        }
+    }
 }
 
 /// Remembers the chosen background across windows and launches.
@@ -87,6 +103,11 @@ final class AgentMindmapBackgroundStore: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         background = defaults.string(forKey: Self.defaultsKey).flatMap(AgentMindmapBackground.init(rawValue:)) ?? .none
+    }
+
+    /// A scene's button: turns the scene on, or off when it is already on.
+    func toggle(_ scene: AgentMindmapBackground) {
+        choose(background == scene ? .none : scene)
     }
 
     func choose(_ background: AgentMindmapBackground) {
