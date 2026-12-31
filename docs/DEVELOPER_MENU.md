@@ -40,6 +40,9 @@ development-only code out of release builds.
 | Onboarding Scene ▸ (Clock, Morning, Day, Evening, Night) | Development build |
 | Reset Announcements & Fetch | Development build |
 | Reset & Test Import History Prompt | Development build |
+| Simulate Update Available | Development build |
+| Simulate No Update | Development build |
+| Clear Update Simulation | Development build |
 | Live Design Inspector (⌃⌥⌘D) | Design-inspector build |
 
 ## Adding an item

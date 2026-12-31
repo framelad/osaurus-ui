@@ -34,6 +34,9 @@ public enum AppMenuSymbol {
     public static let onboardingScene = "sun.horizon"
     public static let announcements = "megaphone"
     public static let importHistory = "square.and.arrow.down"
+    public static let simulateUpdateAvailable = "arrow.up.circle.fill"
+    public static let simulateNoUpdate = "checkmark.circle"
+    public static let clearUpdateSimulation = "arrow.uturn.backward"
 
     // File
     public static let newChat = "square.and.pencil"
@@ -104,6 +107,7 @@ public enum AppMenuSymbol {
         about, checkForUpdates, settings, agents, workflows,
         instance, newInstance, renameInstance, resetInstance, deleteInstance, showInFinder,
         developer, resetOnboarding, replayOnboarding, onboardingPace, onboardingScene, announcements, importHistory,
+        simulateUpdateAvailable, simulateNoUpdate, clearUpdateSimulation,
         newChat, newTab, newWindow, newWindowWithAgent, agent, reopenClosedTab, automations, manage, debug,
         find, findNext, findPrevious, searchChats,
         commandPalette, agentMindmap, toggleSidebar, toggleContextPanel, back, appearance, appearanceSystem, appearanceLight, appearanceDark,

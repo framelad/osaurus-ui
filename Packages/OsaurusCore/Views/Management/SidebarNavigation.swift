@@ -252,6 +252,8 @@ private extension SidebarNavigation {
             .horizontal,
             isCollapsed ? SidebarLayout.collapsedHorizontalPadding : expandedHorizontalPadding
         )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .modifier(SidebarUpdateColumnHost())
         .frame(width: sidebarWidth)
         .frame(maxHeight: .infinity, alignment: .top)
         .background {
@@ -664,6 +666,155 @@ struct SidebarCollapsibleSectionHeader: View {
         .accessibilityValue(
             isExpanded ? Text("Shown", bundle: .module) : Text("Hidden", bundle: .module)
         )
+    }
+}
+
+// MARK: - Sidebar Update Column
+
+/// Width of the update-available column drawn on the leading edge of the
+/// left sidebar. Matches a compact rail control so the strip stays small.
+enum SidebarUpdateColumnLayout {
+    static func width(for theme: ThemeProtocol) -> CGFloat { theme.space.s32 }
+}
+
+/// Small leading column shown only while an app update is available.
+/// Uses the same primary action colors and install action as
+/// `SidebarUpdateButton`. Hidden when no update is available.
+struct SidebarUpdateColumn: View {
+    @Environment(\.theme) private var theme
+
+    let availableVersion: String?
+    let action: () -> Void
+
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: theme.space.s0) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .glyphSize(.medium, weight: .medium)
+                    .padding(.top, theme.space.s12)
+                Spacer(minLength: 0)
+            }
+            .foregroundColor(
+                isHovering ? theme.action.primary.hover.foreground : theme.action.primary.default.foreground
+            )
+            .frame(width: SidebarUpdateColumnLayout.width(for: theme))
+            .frame(maxHeight: .infinity)
+            .background(
+                isHovering ? theme.action.primary.hover.background : theme.action.primary.default.background
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(theme.motion.quick) {
+                isHovering = hovering
+            }
+        }
+        .help(Text(localized: "Install the latest update"))
+        .accessibilityLabel(Text("Update Available", bundle: .module))
+        .accessibilityValue(availableVersion.map { Text(verbatim: "v\($0)") } ?? Text(verbatim: ""))
+        .accessibilityIdentifier("sidebar.updateColumn")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Places `SidebarUpdateColumn` on the leading edge of a left sidebar when
+/// the live updater reports an available update. Shows nothing new otherwise.
+struct SidebarUpdateColumnHost: ViewModifier {
+    func body(content: Content) -> some View {
+        if let updater = AppDelegate.shared?.updater {
+            SidebarUpdateColumnObservingHost(updater: updater, content: content)
+        } else {
+            content
+        }
+    }
+}
+
+private struct SidebarUpdateColumnObservingHost<Content: View>: View {
+    @ObservedObject var updater: UpdaterViewModel
+    let content: Content
+
+    var body: some View {
+        SidebarLeadingUpdateColumn(
+            updateAvailable: updater.updateAvailable,
+            availableVersion: updater.availableVersion,
+            action: updater.checkForUpdates
+        ) {
+            content
+        }
+    }
+}
+
+/// Lays out an optional update column beside sidebar content, keeping the
+/// combined width at the caller's total when a total is supplied.
+struct SidebarLeadingUpdateColumn<Content: View>: View {
+    @Environment(\.theme) private var theme
+
+    let updateAvailable: Bool
+    var availableVersion: String? = nil
+    var totalWidth: CGFloat? = nil
+    let action: () -> Void
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        HStack(alignment: .top, spacing: theme.space.s0) {
+            if updateAvailable {
+                SidebarUpdateColumn(availableVersion: availableVersion, action: action)
+            }
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .frame(width: totalWidth)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .animation(theme.motion.quick, value: updateAvailable)
+    }
+
+    /// Inner sidebar width after the update column takes its strip.
+    static func contentWidth(totalWidth: CGFloat, updateAvailable: Bool, theme: ThemeProtocol) -> CGFloat {
+        updateAvailable ? max(0, totalWidth - SidebarUpdateColumnLayout.width(for: theme)) : totalWidth
+    }
+}
+
+/// Chat left rail: observes the live updater so the column appears and
+/// disappears with update availability, and shrinks the navigator to fit.
+struct ChatSidebarUpdateHost<Content: View>: View {
+    @Environment(\.theme) private var theme
+
+    let totalWidth: CGFloat
+    @ViewBuilder var content: (CGFloat) -> Content
+
+    var body: some View {
+        if let updater = AppDelegate.shared?.updater {
+            ChatSidebarUpdateObservingHost(updater: updater, totalWidth: totalWidth, content: content)
+        } else {
+            content(totalWidth)
+                .frame(width: totalWidth)
+        }
+    }
+}
+
+private struct ChatSidebarUpdateObservingHost<Content: View>: View {
+    @Environment(\.theme) private var theme
+    @ObservedObject var updater: UpdaterViewModel
+    let totalWidth: CGFloat
+    @ViewBuilder var content: (CGFloat) -> Content
+
+    var body: some View {
+        let innerWidth = SidebarLeadingUpdateColumn<Content>.contentWidth(
+            totalWidth: totalWidth,
+            updateAvailable: updater.updateAvailable,
+            theme: theme
+        )
+        SidebarLeadingUpdateColumn(
+            updateAvailable: updater.updateAvailable,
+            availableVersion: updater.availableVersion,
+            totalWidth: totalWidth,
+            action: updater.checkForUpdates
+        ) {
+            content(innerWidth)
+        }
     }
 }
 

@@ -1570,6 +1570,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
             showOnboardingWindow(forceFresh: true)
         }
 
+        func developerSimulateUpdateAvailable() {
+            updater.developerForceUpdateAvailable(true)
+        }
+
+        func developerSimulateNoUpdate() {
+            updater.developerForceUpdateAvailable(false)
+        }
+
+        func developerClearUpdateSimulation() {
+            updater.developerForceUpdateAvailable(nil)
+        }
+
         func developerReplayOnboarding() {
             showOnboardingWindow(forceFresh: true)
         }
