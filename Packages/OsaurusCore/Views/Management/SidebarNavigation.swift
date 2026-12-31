@@ -252,7 +252,6 @@ private extension SidebarNavigation {
             .horizontal,
             isCollapsed ? SidebarLayout.collapsedHorizontalPadding : expandedHorizontalPadding
         )
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .frame(width: sidebarWidth)
         .frame(maxHeight: .infinity, alignment: .top)
         .background {

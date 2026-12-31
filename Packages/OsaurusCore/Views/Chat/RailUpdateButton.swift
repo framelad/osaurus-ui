@@ -22,8 +22,8 @@ enum RailUpdateButtonLayout {
     }
 }
 
-/// Upright update button for the icon rail. Hidden by `RailUpdateButtonHost`
-/// when no update is available.
+/// Upright update button for the icon rail. `RailUpdateButtonHost` leaves
+/// it out when no update is available.
 struct RailUpdateButton: View {
     @Environment(\.theme) private var theme
 
@@ -61,7 +61,6 @@ struct RailUpdateButton: View {
         .accessibilityLabel(Text("Update Available", bundle: .module))
         .accessibilityValue(availableVersion.map { Text(verbatim: "v\($0)") } ?? Text(verbatim: ""))
         .accessibilityIdentifier("rail.updateButton")
-        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -75,7 +74,7 @@ struct RailUpdateButtonHost: View {
     }
 }
 
-private struct RailUpdateButtonObservingHost: View {
+struct RailUpdateButtonObservingHost: View {
     @ObservedObject var updater: UpdaterViewModel
 
     var body: some View {
