@@ -13,7 +13,6 @@ import SwiftUI
 /// Mounts the palette over a chat window while it is open.
 struct CommandPaletteHost: View {
     @ObservedObject var windowState: ChatWindowState
-    @ObservedObject private var alerts = ThemedAlertCenter.shared
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -27,9 +26,13 @@ struct CommandPaletteHost: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(windowState.isCommandPalettePresented)
         .animation(theme.motion.quick, value: windowState.isCommandPalettePresented)
-        // A dialog raised underneath must not stay hidden behind the palette.
-        .onChange(of: alerts.active(for: .chat(windowState.windowId)) != nil) { _, hasAlert in
-            if hasAlert { windowState.dismissCommandPalette() }
+        // Delete Chat raises its confirmation while the palette stays up,
+        // so the dialog is drawn here, above the card. ChatView hides its
+        // own host while the palette is open, so the dialog is not drawn twice.
+        .overlay {
+            if windowState.isCommandPalettePresented {
+                ThemedAlertHost(scope: .chat(windowState.windowId))
+            }
         }
         .onChange(of: windowState.mainSurface) { _, _ in windowState.commandPalette?.dismissIfWindowMoved() }
         .onChange(of: windowState.activeTabId) { _, _ in windowState.commandPalette?.dismissIfWindowMoved() }

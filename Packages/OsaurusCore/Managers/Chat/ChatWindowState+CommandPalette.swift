@@ -194,7 +194,11 @@ extension ChatWindowState {
     // MARK: Commands
 
     func runCommandPaletteAction(_ action: CommandPaletteAction) {
-        isCommandPalettePresented = false
+        // Delete asks first and then refreshes the list, so the palette
+        // stays up. Every other command closes it.
+        if action.command.id != AppShortcut.deleteChat.rawValue {
+            isCommandPalettePresented = false
+        }
         action.run()
     }
 
@@ -272,6 +276,15 @@ extension ChatWindowState {
         }
         if showsTabStrip, showsConversation {
             add("closeTab", L("Close Tab"), symbol: "xmark") { $0.closeStripTab(id: $0.activeTabId) }
+        }
+        if available.contains(.deleteChat) {
+            add(
+                AppShortcut.deleteChat.rawValue,
+                AppShortcut.deleteChat.title,
+                symbol: AppMenuSymbol.deleteChat,
+                shortcut: .deleteChat,
+                keywords: ["delete", "remove"]
+            ) { $0.requestDeleteChatFromShortcut() }
         }
         if available.contains(.find) {
             add(.find, symbol: AppMenuSymbol.find) { $0.showFindBar() }

@@ -74,6 +74,9 @@ public struct ShortcutKeys: Hashable, Sendable {
         guard flags == eventModifierFlags else { return false }
         // ⌃⇧⇥ arrives as a back-tab character, so Tab matches by key code.
         if key == .tab { return event.keyCode == 48 }
+        // The Delete key reports ⌫, which some layouts leave out of
+        // `characters(byApplyingModifiers:)`.
+        if key == .delete { return event.keyCode == 51 }
         guard let typed = event.characters(byApplyingModifiers: [])?.lowercased() else { return false }
         return typed == String(key.character).lowercased()
     }
@@ -101,6 +104,7 @@ public enum AppShortcut: String, CaseIterable, Identifiable, Sendable {
     case zoomOut
     case actualSize
     case stopGenerating
+    case deleteChat
     case focusMessageField
     case nextAgent
     case previousAgent
@@ -141,7 +145,7 @@ public enum AppShortcut: String, CaseIterable, Identifiable, Sendable {
             .tabs
         case .find, .findNext, .findPrevious, .searchChats: .find
         case .commandPalette, .agentMindmap, .toggleSidebar, .toggleContextPanel, .back, .zoomIn, .zoomOut, .actualSize: .view
-        case .stopGenerating, .focusMessageField, .nextAgent, .previousAgent, .toggleVoiceDetection: .chat
+        case .stopGenerating, .deleteChat, .focusMessageField, .nextAgent, .previousAgent, .toggleVoiceDetection: .chat
         case .newWorkflow, .runWorkflow: .workflows
         case .settings, .keyboardShortcuts, .help: .app
         }
@@ -169,6 +173,7 @@ public enum AppShortcut: String, CaseIterable, Identifiable, Sendable {
         case .zoomOut: LCached("Zoom Out")
         case .actualSize: LCached("Actual Size")
         case .stopGenerating: LCached("Stop Generating")
+        case .deleteChat: LCached("Delete Chat")
         case .focusMessageField: LCached("Focus Message Field")
         case .nextAgent: LCached("Next Agent")
         case .previousAgent: LCached("Previous Agent")
@@ -205,6 +210,8 @@ public enum AppShortcut: String, CaseIterable, Identifiable, Sendable {
         case .zoomOut: ShortcutKeys("-")
         case .actualSize: ShortcutKeys("0")
         case .stopGenerating: ShortcutKeys(".")
+        // ⇧⌘⌫, not ⌘⌫: the composer uses ⌘⌫ to delete to the start of the line.
+        case .deleteChat: ShortcutKeys(.delete, [.command, .shift])
         case .focusMessageField: ShortcutKeys("l")
         case .nextAgent: ShortcutKeys(.downArrow, [.command, .option])
         case .previousAgent: ShortcutKeys(.upArrow, [.command, .option])

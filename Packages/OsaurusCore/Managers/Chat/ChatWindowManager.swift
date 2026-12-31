@@ -712,6 +712,11 @@ public final class ChatWindowManager: NSObject, ObservableObject {
         keyChatWindowState?.stopActiveRun()
     }
 
+    /// Chat ▸ Delete Chat (⇧⌘⌫).
+    public func deleteChatInFocusedWindow() {
+        keyChatWindowState?.requestDeleteChatFromShortcut()
+    }
+
     /// Chat ▸ Focus Message Field (⌘L).
     public func focusMessageFieldInFocusedWindow() {
         keyChatWindowState?.dismissCommandPalette()
@@ -2147,7 +2152,9 @@ final class ChatPanel: NSPanel {
 
     private func handleShortcutBeforeViews(_ event: NSEvent, state: ChatWindowState) -> Bool {
         let inWorkflowsLibrary = state.mainSurface == .workflows && state.showsWorkflowLibrary
-        switch AppShortcut.matching(event, among: [.commandPalette, .agentMindmap, .newWorkflow, .showNextTab, .showPreviousTab]) {
+        switch AppShortcut.matching(
+            event, among: [.commandPalette, .agentMindmap, .deleteChat, .newWorkflow, .showNextTab, .showPreviousTab]
+        ) {
         case .commandPalette?:
             // Ahead of the views, so a text view never takes ⌘K for itself.
             guard attachedSheet == nil else { return false }
@@ -2156,6 +2163,14 @@ final class ChatPanel: NSPanel {
         case .agentMindmap?:
             guard attachedSheet == nil else { return false }
             if !event.isARepeat { state.toggleAgentMindmap() }
+            return true
+        case .deleteChat?:
+            // Ahead of the views, so the palette field and the composer
+            // never take ⇧⌘⌫. A dialog already up keeps the key.
+            guard attachedSheet == nil,
+                ThemedAlertCenter.shared.active(for: .chat(state.windowId)) == nil
+            else { return false }
+            if !event.isARepeat { state.requestDeleteChatFromShortcut() }
             return true
         case .newWorkflow? where inWorkflowsLibrary:
             withAnimation(state.theme.motion.quick) { state.showNewWorkflow() }

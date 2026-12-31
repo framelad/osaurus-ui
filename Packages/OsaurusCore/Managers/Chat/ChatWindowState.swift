@@ -1308,6 +1308,7 @@ final class ChatWindowState: ObservableObject {
             || (mainSurface == .workflows && (!showsWorkflowLibrary || !workflowsPath.isEmpty)) {
             result.insert(.back)
         }
+        if chatDeleteTarget() != nil { result.insert(.deleteChat) }
         if showsConversation {
             result.formUnion([.find, .findNext, .findPrevious, .focusMessageField, .nextAgent, .previousAgent])
             if mainSurface == .chat && hasContextPanel { result.insert(.toggleContextPanel) }
@@ -2287,7 +2288,7 @@ final class ChatWindowState: ObservableObject {
     /// A chat tab nothing has happened in yet, which a new chat may take
     /// over. A workflow tab's session is never blank: the tab shows the
     /// workflow, so a chat loaded into it would stay hidden.
-    private func isBlank(_ s: ChatSession) -> Bool {
+    func isBlank(_ s: ChatSession) -> Bool {
         s.turns.isEmpty && !s.isStreaming && !s.isHydratingTranscript && s.awaitingClarify == nil
             && !tabs.contains { $0.workflowID != nil && $0.session === s }
     }

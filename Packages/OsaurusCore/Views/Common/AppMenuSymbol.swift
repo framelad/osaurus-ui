@@ -71,6 +71,7 @@ public enum AppMenuSymbol {
 
     // Chat
     public static let stopGenerating = "stop.circle"
+    public static let deleteChat = "trash"
     public static let focusMessageField = "character.cursor.ibeam"
     public static let nextAgent = "arrow.right.circle"
     public static let previousAgent = "arrow.left.circle"
@@ -108,7 +109,7 @@ public enum AppMenuSymbol {
         find, findNext, findPrevious, searchChats,
         commandPalette, agentMindmap, toggleSidebar, toggleContextPanel, back, appearance, appearanceSystem, appearanceLight, appearanceDark,
         theme, themes, zoomIn, zoomOut, actualSize, designInspector,
-        stopGenerating, focusMessageField, nextAgent, previousAgent, voiceDetectionOff, voiceDetectionOn,
+        stopGenerating, deleteChat, focusMessageField, nextAgent, previousAgent, voiceDetectionOff, voiceDetectionOn,
         nextTab, previousTab, models, tools, server,
         help, website, documentation, community, changelog, modelLibrary, modelHelper, iOS,
         reportBug, requestFeature, sendFeedback, keyboardShortcuts, acknowledgements,
