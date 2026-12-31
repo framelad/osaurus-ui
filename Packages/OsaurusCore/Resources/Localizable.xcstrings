@@ -410469,7 +410469,58 @@
           }
         }
       }
+    },
+    "Fit to Window (⌘0)" : {
+
+    },
+    "Reset the Map View" : {
+
+    },
+    "Zoom In (⌘+)" : {
+
+    },
+    "Zoom In Around a Point" : {
+
+    },
+    "Zoom In or Out" : {
+
+    },
+    "Zoom Out (⌘−)" : {
+
+    },
+    "Zoom the Map In" : {
+
+    },
+    "Zoom the Map Out" : {
+
+    },
+    "Automations for %@" : {
+
+    },
+    "Highlighted" : {
+
+    },
+    "No Background" : {
+
+    },
+    "Dinosaur Extinction" : {
+
+    },
+    "Flower Field" : {
+
+    },
+    "Matrix" : {
+
+    },
+    "Snow with Santa" : {
+
+    },
+    "Underwater Reef" : {
+
+    },
+    "Starry Sky" : {
+
     }
-  },
+},
   "version" : "1.1"
 }

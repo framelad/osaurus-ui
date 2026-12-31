@@ -196,7 +196,7 @@ public enum AppShortcut: String, CaseIterable, Identifiable, Sendable {
         case .findPrevious: ShortcutKeys("g", [.command, .shift])
         case .searchChats: ShortcutKeys("f", [.command, .option])
         case .commandPalette: ShortcutKeys("k")
-        case .agentMindmap: ShortcutKeys("m", [.command, .control])
+        case .agentMindmap: ShortcutKeys("k", [.command, .shift])
         case .toggleSidebar: ShortcutKeys("s", [.command, .control])
         case .toggleContextPanel: ShortcutKeys("i", [.command, .control])
         case .back: ShortcutKeys("[")
@@ -298,12 +298,14 @@ public struct KeyboardShortcutReference: Identifiable, Sendable {
     public enum Section: String, CaseIterable, Sendable {
         case messageField
         case navigation
+        case agentMindmap
         case tabs
 
         public var title: String {
             switch self {
             case .messageField: LCached("Message Field")
             case .navigation: LCached("Keyboard Navigation")
+            case .agentMindmap: AppShortcut.agentMindmap.title
             case .tabs: AppShortcut.Category.tabs.title
             }
         }
@@ -331,6 +333,15 @@ public struct KeyboardShortcutReference: Identifiable, Sendable {
             .init(id: "groups", section: .navigation, title: LCached("Collapse or Expand a Group"), keys: "← →"),
             .init(id: "open", section: .navigation, title: LCached("Open the Focused Row"), keys: "↩"),
             .init(id: "select", section: .navigation, title: LCached("Toggle Chat Selection"), keys: "␣"),
+            .init(id: "mindmapZoomIn", section: .agentMindmap, title: LCached("Zoom the Map In"), keys: "⌘+"),
+            .init(id: "mindmapZoomOut", section: .agentMindmap, title: LCached("Zoom the Map Out"), keys: "⌘−"),
+            .init(id: "mindmapResetView", section: .agentMindmap, title: LCached("Reset the Map View"), keys: "⌘0"),
+            .init(
+                id: "mindmapScrollZoom", section: .agentMindmap, title: LCached("Zoom In or Out"),
+                keys: "Scroll"),
+            .init(
+                id: "mindmapDoubleClick", section: .agentMindmap, title: LCached("Zoom In Around a Point"),
+                keys: "Double-Click"),
             .init(id: "closeTab", section: .tabs, title: LCached("Close Tab"), keys: "⌘W"),
         ]
     }

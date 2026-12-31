@@ -15,7 +15,7 @@ extension ChatWindowState {
 
     var showsAgentMindmap: Bool { mainSurface == .agentMindmap }
 
-    /// ⌃⌘M. Opens the map as a jump, so Back returns to the page it was
+    /// ⇧⌘K. Opens the map as a jump, so Back returns to the page it was
     /// opened from; pressed again, it goes back there.
     func toggleAgentMindmap() {
         guard ThemedAlertCenter.shared.active(for: .chat(windowId)) == nil else { return }
@@ -26,6 +26,34 @@ extension ChatWindowState {
         }
         if !returnToPreviousSurface() { showMainSurfaceFromRail(.chat) }
         focusComposer()
+    }
+
+    /// Records the agent the window is on, and the chat when its
+    /// conversation is showing, so the map blinks them when it opens. Every
+    /// way onto the map calls this first: the shortcut, the rail, the menu
+    /// and the palette.
+    func noteAgentMindmapArrival() {
+        guard mainSurface != .agentMindmap else { return }
+        var chatId: UUID?
+        if mainSurface == .chat, chatPage == .conversation, let tab = activeTab, Self.isStripTab(tab) {
+            let live = tab.session
+            let isChat =
+                live.sessionId.map { ChatSessionsManager.shared.session(for: $0) != nil } ?? false
+                || !live.turns.isEmpty || live.isStreaming
+            if isChat { chatId = live.sessionId ?? tab.id }
+        }
+        agentMindmapArrival = AgentMindmapArrival(
+            agentKey: AgentMindmapModel.key(for: activeScope), chatId: chatId,
+            count: (agentMindmapArrival?.count ?? 0) + 1)
+    }
+
+    /// ⌘+ / ⌘− / ⌘0 while the map is open. The View menu's Zoom In, Zoom Out
+    /// and Actual Size change the app's text size everywhere else.
+    func zoomAgentMindmap(_ command: AgentMindmapZoomRequest.Command) {
+        guard showsAgentMindmap, !isCommandPalettePresented,
+            ThemedAlertCenter.shared.active(for: .chat(windowId)) == nil
+        else { return }
+        agentMindmapZoom = AgentMindmapZoomRequest(command: command, count: (agentMindmapZoom?.count ?? 0) + 1)
     }
 
     // MARK: Content
@@ -192,6 +220,22 @@ extension ChatWindowState {
         case .hosted(let device, let id): switchToHostedAgent(device: device, agentId: id)
         }
         focusComposer()
+    }
+
+    /// Whether the clock button shows: an agent configured on this Mac.
+    /// The built-in Osaurus agent has no page of its own, and agents that
+    /// run elsewhere are configured where they run.
+    static func agentMindmapShowsAutomations(_ scope: ChatTabScope) -> Bool {
+        guard case .local(let id) = scope, id != Agent.defaultId, let agent = AgentManager.shared.agent(for: id)
+        else { return false }
+        return !agent.isBuiltIn
+    }
+
+    /// The clock button: the agent's Automations list in Settings. Back
+    /// returns to the map.
+    func showAgentAutomationsFromAgentMindmap(_ scope: ChatTabScope) {
+        guard case .local(let id) = scope, Self.agentMindmapShowsAutomations(scope) else { return }
+        AppDelegate.shared?.showAgentDetail(agentId: id, tab: "automation")
     }
 
     /// A quick action does what it does in a new chat: its prompt waits in

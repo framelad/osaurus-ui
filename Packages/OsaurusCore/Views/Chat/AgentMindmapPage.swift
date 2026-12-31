@@ -51,12 +51,15 @@ private enum AgentMindmapMetrics {
     static let dragThreshold: CGFloat = 4
     static let zoomReadoutWidth: CGFloat = 40
     static let wheelLine: CGFloat = 12
+    static let clockSide: CGFloat = 18
+    static let clockGap: CGFloat = 12
 }
 
 struct AgentMindmapPage: View {
-    let windowState: ChatWindowState
+    @ObservedObject var windowState: ChatWindowState
     @StateObject private var controller: AgentMindmapController
     @ObservedObject private var layout = AgentMindmapLayoutStore.shared
+    @ObservedObject private var background = AgentMindmapBackgroundStore.shared
     @Environment(\.theme) private var theme
 
     /// Nil while the map fits the window.
@@ -65,6 +68,13 @@ struct AgentMindmapPage: View {
     @State private var drag: Drag?
     @State private var panStart: AgentMindmapCamera?
     @State private var pinchStart: AgentMindmapCamera?
+    /// The count of the last zoom request the page acted on.
+    @State private var handledZoom = 0
+    /// The agent and chat blinking for the current opening, and whether the
+    /// blink is on this instant.
+    @State private var arrival: AgentMindmapArrival?
+    @State private var blinkOn = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Drag {
         let key: String
@@ -97,6 +107,13 @@ struct AgentMindmapPage: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: AppShortcut.agentMindmap.title))
         .accessibilityIdentifier("agentMindmap")
+        // On the page, not the map: the map is rebuilt when its size settles,
+        // which would cancel the blink halfway through.
+        .task(id: windowState.agentMindmapArrival?.count) {
+            handledZoom = windowState.agentMindmapZoom?.count ?? 0
+            arrival = windowState.agentMindmapArrival
+            await blink()
+        }
     }
 
     // MARK: Header
@@ -123,6 +140,7 @@ struct AgentMindmapPage: View {
                     .lineLimit(1)
             }
             Spacer(minLength: theme.space.s8)
+            backgroundMenu
             if layout.isCustomized {
                 SettingsButton(.secondary, "Reset Layout", icon: "arrow.counterclockwise", size: .compact) {
                     withAnimation(theme.motion.springAnimation) {
@@ -133,7 +151,7 @@ struct AgentMindmapPage: View {
                 .fixedSize()
             }
             HStack(spacing: theme.space.s2) {
-                SettingsIconButton("minus.magnifyingglass", help: "Zoom Out", size: .compact) {
+                SettingsIconButton("minus.magnifyingglass", help: L("Zoom Out (⌘−)"), size: .compact) {
                     stepZoom(1 / AgentMindmapCamera.zoomStep, resting)
                 }
                 .disabled(zoom <= AgentMindmapCamera.zoomRange.lowerBound)
@@ -141,11 +159,14 @@ struct AgentMindmapPage: View {
                     .textStyle(.footnote, monospacedDigit: true, weight: 500)
                     .foregroundStyle(theme.text.secondary)
                     .frame(minWidth: AgentMindmapMetrics.zoomReadoutWidth)
-                SettingsIconButton("plus.magnifyingglass", help: "Zoom In", size: .compact) {
+                    .accessibilityIdentifier("agentMindmap.zoom")
+                SettingsIconButton("plus.magnifyingglass", help: L("Zoom In (⌘+)"), size: .compact) {
                     stepZoom(AgentMindmapCamera.zoomStep, resting)
                 }
                 .disabled(zoom >= AgentMindmapCamera.zoomRange.upperBound)
-                SettingsIconButton("arrow.up.left.and.down.right.magnifyingglass", help: "Fit to Window", size: .compact) {
+                SettingsIconButton(
+                    "arrow.up.left.and.down.right.magnifyingglass", help: L("Fit to Window (⌘0)"), size: .compact
+                ) {
                     withAnimation(theme.motion.standard) { camera = nil }
                 }
             }
@@ -154,6 +175,33 @@ struct AgentMindmapPage: View {
         .padding(.horizontal, MainPageLayout.horizontalInset(theme))
         .padding(.top, theme.space.s12)
         .padding(.bottom, theme.space.s8)
+    }
+
+    /// Picks a background scene, or turns it off.
+    private var backgroundMenu: some View {
+        Menu {
+            ForEach(AgentMindmapBackground.allCases) { choice in
+                Button {
+                    background.choose(choice)
+                } label: {
+                    if choice == background.background {
+                        Label(choice.title, systemImage: "checkmark")
+                    } else {
+                        Text(verbatim: choice.title)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "photo")
+                .glyphSize(.footnote, weight: .medium)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(Text(verbatim: L("Background")))
+        .accessibilityLabel(Text(verbatim: L("Background")))
+        .accessibilityValue(Text(verbatim: background.background.title))
+        .accessibilityIdentifier("agentMindmap.background")
     }
 
     private var subtitle: String {
@@ -171,10 +219,15 @@ struct AgentMindmapPage: View {
         let shown = shownCamera(resting, in: size)
         let placed = positions
         return ZStack {
-            WorkflowCanvasGrid()
+            if background.background == .none {
+                WorkflowCanvasGrid()
+            } else {
+                AgentMindmapBackgroundView(background: background.background)
+            }
             Color.clear
                 .contentShape(Rectangle())
                 .gesture(panGesture(resting, in: size))
+                .simultaneousGesture(doubleClickGesture(resting, in: size))
                 .accessibilityHidden(true)
             AgentMindmapLinks(nodes: nodes, positions: placed, camera: shown)
                 .allowsHitTesting(false)
@@ -189,6 +242,9 @@ struct AgentMindmapPage: View {
                 AgentMindmapCluster(
                     node: node,
                     isDragging: drag?.key == node.id,
+                    background: background.background,
+                    blinksAgent: blinkOn && arrival?.agentKey == node.id,
+                    blinkingChat: blinkOn && arrival?.agentKey == node.id ? arrival?.chatId : nil,
                     onOpen: { windowState.openAgentFromAgentMindmap(node.scope) },
                     onDrag: { translation in
                         moveDrag(node.id, by: translation, resting: resting, in: size)
@@ -196,7 +252,8 @@ struct AgentMindmapPage: View {
                     onDrop: { endDrag(resting) },
                     onOpenChat: { windowState.openChatFromAgentMindmap(id: $0) },
                     onShowAll: { windowState.showAllChatsFromAgentMindmap(node.scope) },
-                    onAction: { windowState.runAgentMindmapAction($0, for: node.scope) }
+                    onAction: { windowState.runAgentMindmapAction($0, for: node.scope) },
+                    onAutomations: { windowState.showAgentAutomationsFromAgentMindmap(node.scope) }
                 )
                 .scaleEffect(shown.zoom)
                 .position(shown.toScreen(point, in: size))
@@ -209,10 +266,36 @@ struct AgentMindmapPage: View {
         .coordinateSpace(.named(AgentMindmapMetrics.space))
         .simultaneousGesture(pinchGesture(resting, in: size))
         .background(
-            AgentMindmapScrollMonitor { delta, location, zooms in
-                scroll(delta, at: location, zooms: zooms, resting: resting, in: size)
+            AgentMindmapScrollMonitor { delta, precise, command, location in
+                scroll(delta, precise: precise, command: command, at: location, resting: resting, in: size)
             }
         )
+        .onChange(of: windowState.agentMindmapZoom) { _, request in
+            // A request the page missed while closed is not replayed.
+            if let request, request.count > handledZoom { apply(request.command, resting) }
+            handledZoom = request?.count ?? handledZoom
+        }
+    }
+
+    /// Blinks the arrived-from agent, and its chat, on and off a few times.
+    /// Reduce Motion holds them lit for the same span instead.
+    private func blink() async {
+        guard arrival != nil else { return }
+        let step = Duration.milliseconds(220)
+        if reduceMotion {
+            blinkOn = true
+            try? await Task.sleep(for: step * (2 * AgentMindmapArrival.blinks))
+        } else {
+            for _ in 0 ..< AgentMindmapArrival.blinks {
+                blinkOn = true
+                try? await Task.sleep(for: step)
+                blinkOn = false
+                if Task.isCancelled { break }
+                try? await Task.sleep(for: step)
+            }
+        }
+        blinkOn = false
+        arrival = nil
     }
 
     private var hub: some View {
@@ -251,11 +334,26 @@ struct AgentMindmapPage: View {
         camera ?? AgentMindmapCamera.fitting(AgentMindmapLayout.bounds(of: resting.values), in: size)
     }
 
-    private func stepZoom(_ factor: CGFloat, _ resting: [String: CGPoint]) {
+    private func stepZoom(_ factor: CGFloat, _ resting: [String: CGPoint], around anchor: CGPoint? = nil) {
         let shown = shownCamera(resting, in: viewport)
         withAnimation(theme.motion.quick) {
-            camera = shown.zoomed(to: shown.zoom * factor, in: viewport)
+            camera = shown.zoomed(to: shown.zoom * factor, around: anchor, in: viewport)
         }
+    }
+
+    /// ⌘+ zooms in, ⌘− zooms out, and ⌘0 fits the map back in the window.
+    private func apply(_ command: AgentMindmapZoomRequest.Command, _ resting: [String: CGPoint]) {
+        switch command {
+        case .zoomIn: stepZoom(AgentMindmapCamera.zoomStep, resting)
+        case .zoomOut: stepZoom(1 / AgentMindmapCamera.zoomStep, resting)
+        case .resetView: withAnimation(theme.motion.standard) { camera = nil }
+        }
+    }
+
+    /// A double-click on the background zooms in a step around that point.
+    private func doubleClickGesture(_ resting: [String: CGPoint], in size: CGSize) -> some Gesture {
+        SpatialTapGesture(count: 2, coordinateSpace: .named(AgentMindmapMetrics.space))
+            .onEnded { value in stepZoom(AgentMindmapCamera.zoomStep, resting, around: value.location) }
     }
 
     private func panGesture(_ resting: [String: CGPoint], in size: CGSize) -> some Gesture {
@@ -279,15 +377,17 @@ struct AgentMindmapPage: View {
     }
 
     private func scroll(
-        _ delta: CGSize, at location: CGPoint, zooms: Bool, resting: [String: CGPoint], in size: CGSize
+        _ delta: CGSize, precise: Bool, command: Bool, at location: CGPoint, resting: [String: CGPoint], in size: CGSize
     ) -> Bool {
         guard !windowState.isCommandPalettePresented,
             ThemedAlertCenter.shared.active(for: .chat(windowState.windowId)) == nil
         else { return false }
         let shown = shownCamera(resting, in: size)
-        if zooms {
-            camera = shown.zoomed(to: shown.zoom * exp(delta.height * 0.01), around: location, in: size)
-        } else {
+        switch AgentMindmapCamera.scroll(delta, precise: precise, command: command) {
+        case .zoom(let factor):
+            guard factor != 1 else { return true }
+            camera = shown.zoomed(to: shown.zoom * factor, around: location, in: size)
+        case .pan(let delta):
             camera = shown.panned(by: delta)
         }
         return true
@@ -375,12 +475,19 @@ private struct AgentMindmapLinks: View {
 private struct AgentMindmapCluster: View {
     let node: AgentMindmapModel.Node
     let isDragging: Bool
+    /// The chosen background scene, or none.
+    var background: AgentMindmapBackground = .none
+    /// The map opened from this agent: its ring and name blink.
+    var blinksAgent = false
+    /// The chat the window was showing, when it belongs to this agent.
+    var blinkingChat: UUID? = nil
     let onOpen: () -> Void
     let onDrag: (CGSize) -> Void
     let onDrop: () -> Void
     let onOpenChat: (UUID) -> Void
     let onShowAll: () -> Void
     let onAction: (AgentQuickAction) -> Void
+    var onAutomations: () -> Void = {}
 
     @Environment(\.theme) private var theme
     @State private var isHovered = false
@@ -394,6 +501,8 @@ private struct AgentMindmapCluster: View {
         let wash = theme.dataWash(seed: node.badge.colorSeed)
         let offsets = Layout.cloudOffsets(count: node.cloudCount)
         let chats = node.shownChats
+        // A chat that did not fit blinks on the cloud that opens the rest.
+        let chatIsHidden = blinkingChat.map { id in !chats.contains { $0.id == id } } ?? false
         let actionOffsets = Layout.actionOffsets(count: node.actions.count)
         let bounds = Layout.clusterBounds
         ZStack {
@@ -403,12 +512,14 @@ private struct AgentMindmapCluster: View {
                         let chat = chats[index]
                         AgentMindmapCloud(
                             title: chat.title, detail: Self.detail(chat), status: chat.status,
-                            isPinned: chat.isPinned, ink: ink, wash: wash, help: chat.title
+                            isPinned: chat.isPinned, ink: ink, wash: wash, help: chat.title,
+                            blinks: chat.id == blinkingChat
                         ) { onOpenChat(chat.id) }
                     } else {
                         AgentMindmapCloud(
                             title: L("+\(node.hiddenChatCount) more"), detail: L("All chats"), status: nil,
                             isPinned: false, ink: ink, wash: wash, help: L("All \(node.chats.count) chats"),
+                            blinks: chatIsHidden,
                             action: onShowAll)
                     }
                 }
@@ -458,7 +569,11 @@ private struct AgentMindmapCluster: View {
     private var handle: some View {
         ZStack {
             ZStack {
-                if let status = node.status {
+                if blinksAgent {
+                    Circle()
+                        .strokeBorder(theme.border.focus, lineWidth: theme.stroke.focus * 2)
+                        .frame(width: Layout.ringDiameter, height: Layout.ringDiameter)
+                } else if let status = node.status {
                     AgentMindmapGlow(status: status)
                 } else if isHovered || isDragging {
                     Circle()
@@ -486,24 +601,59 @@ private struct AgentMindmapCluster: View {
             VStack(spacing: theme.space.s0) {
                 Text(verbatim: node.badge.name)
                     .textStyle(.label, weight: 600)
-                    .foregroundStyle(theme.text.primary)
+                    .foregroundStyle(blinksAgent ? theme.border.focus : theme.text.primary)
                 Text(verbatim: statusLine)
                     .textStyle(.footnote, weight: node.status == nil ? nil : 500)
                     .foregroundStyle(statusColor)
             }
             .lineLimit(1)
             .padding(.horizontal, theme.space.s6)
+            .background {
+                // On a scene, a plate behind the name keeps it readable.
+                if background != .none {
+                    RoundedRectangle(cornerRadius: theme.radius.small).fill(theme.surface.canvas)
+                }
+            }
             .contentShape(Rectangle())
             .modifier(handleInput)
             .frame(maxWidth: Layout.labelWidth)
             .offset(y: (Layout.nameY + Layout.statusY) / 2)
+            if ChatWindowState.agentMindmapShowsAutomations(node.scope) {
+                automationsButton
+                    .offset(x: nameWidth / 2 + AgentMindmapMetrics.clockGap, y: Layout.nameY)
+            }
         }
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: node.badge.name))
-        .accessibilityValue(Text(verbatim: statusLine))
+        .accessibilityValue(Text(verbatim: blinksAgent ? L("Highlighted") : statusLine))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { onOpen() }
         .accessibilityIdentifier("agentMindmap.agent.\(node.badge.name)")
+    }
+
+    /// Roughly how wide the name draws, to set the clock just past it.
+    private var nameWidth: CGFloat {
+        let font = NSFont.systemFont(ofSize: theme.scaledTextStyle(.label).size, weight: .semibold)
+        let width = (node.badge.name as NSString).size(withAttributes: [.font: font]).width
+        return min(width, Layout.labelWidth)
+    }
+
+    /// Opens the agent's Automations list in Settings.
+    private var automationsButton: some View {
+        Button(action: onAutomations) {
+            Image(systemName: "clock")
+                .glyphSize(.footnote, weight: .medium)
+                .foregroundStyle(theme.text.secondary)
+                .frame(width: AgentMindmapMetrics.clockSide, height: AgentMindmapMetrics.clockSide)
+                .background(Circle().fill(theme.surface.raised))
+                .overlay(Circle().strokeBorder(theme.border.default, lineWidth: theme.stroke.default))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .help(Text(verbatim: L("Automations")))
+        .accessibilityLabel(Text(verbatim: L("Automations for \(node.badge.name)")))
+        .accessibilityIdentifier("agentMindmap.automations.\(node.badge.name)")
     }
 
     /// One gesture for click and drag, so dropping an agent never opens it.
@@ -603,16 +753,19 @@ private struct AgentMindmapCloud: View {
     let ink: Color
     let wash: Color
     let help: String
+    /// The map opened from this chat: the cloud blinks.
+    var blinks = false
     let action: () -> Void
 
     @Environment(\.theme) private var theme
     @State private var isHovered = false
 
     private var edge: Color {
+        if blinks { return theme.border.focus }
         switch status {
-        case .working?: theme.status.info.foreground
-        case .waitingForInput?: theme.status.warning.foreground
-        case nil: isHovered ? ink : theme.border.default
+        case .working?: return theme.status.info.foreground
+        case .waitingForInput?: return theme.status.warning.foreground
+        case nil: return isHovered ? ink : theme.border.default
         }
     }
 
@@ -657,7 +810,7 @@ private struct AgentMindmapCloud: View {
                     AgentMindmapCloudShape().fill(fill)
                         .opacity(status != nil || isHovered ? 1 : 0.6)
                     AgentMindmapCloudShape()
-                        .stroke(edge, lineWidth: status == nil ? theme.stroke.default : theme.stroke.focus)
+                        .stroke(edge, lineWidth: status == nil && !blinks ? theme.stroke.default : theme.stroke.focus)
                 }
             }
             .contentShape(AgentMindmapCloudShape())
@@ -735,9 +888,10 @@ private struct AgentMindmapActionButton: View {
 // MARK: - Scrolling
 
 /// Hands scroll wheel and trackpad scrolling over the map to the camera.
-/// ⌘ or ⌥ with the wheel zooms.
+/// The callback gets the delta, whether it is precise, whether ⌘ is held,
+/// and the pointer, in the map's coordinates.
 private struct AgentMindmapScrollMonitor: NSViewRepresentable {
-    let onScroll: (CGSize, CGPoint, Bool) -> Bool
+    let onScroll: (CGSize, Bool, Bool, CGPoint) -> Bool
 
     func makeNSView(context: Context) -> MonitorView { MonitorView() }
 
@@ -750,7 +904,7 @@ private struct AgentMindmapScrollMonitor: NSViewRepresentable {
     }
 
     final class MonitorView: NSView {
-        var onScroll: (CGSize, CGPoint, Bool) -> Bool = { _, _, _ in false }
+        var onScroll: (CGSize, Bool, Bool, CGPoint) -> Bool = { _, _, _, _ in false }
         private var monitor: Any?
 
         override var isFlipped: Bool { true }
@@ -775,10 +929,11 @@ private struct AgentMindmapScrollMonitor: NSViewRepresentable {
             guard let window, event.window === window else { return false }
             let location = convert(event.locationInWindow, from: nil)
             guard bounds.contains(location) else { return false }
-            let scale = event.hasPreciseScrollingDeltas ? 1 : AgentMindmapMetrics.wheelLine
+            let precise = event.hasPreciseScrollingDeltas
+            let scale = precise ? 1 : AgentMindmapMetrics.wheelLine
             let delta = CGSize(width: event.scrollingDeltaX * scale, height: event.scrollingDeltaY * scale)
-            let zooms = !event.modifierFlags.intersection([.command, .option]).isEmpty
-            return onScroll(delta, location, zooms)
+            let command = event.modifierFlags.contains(.command)
+            return onScroll(delta, precise, command, location)
         }
     }
 }
