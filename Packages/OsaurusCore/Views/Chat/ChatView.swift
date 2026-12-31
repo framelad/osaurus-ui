@@ -12073,7 +12073,8 @@ struct ChatView: View {
                 windowState.switchToHostedAgent(device: device, agentId: agentId)
                 closeCompactDrawer()
             },
-            searchFocusRequest: windowState.navigatorSearchFocusRequestID
+            searchFocusRequest: windowState.navigatorSearchFocusRequestID,
+            agentChatsPopup: windowState.agentChatsPopup
         )
     }
 
@@ -12775,6 +12776,10 @@ struct ChatView: View {
             // zeroed it: the tabs ran under the open inspector until its
             // width next changed. The replacement instance republishes the
             // real geometry, and a window that closes takes its state with it.
+        }
+        .coordinateSpace(name: "chatShell")
+        .overlay(alignment: .topLeading) {
+            AgentChatsPopupHost(popup: windowState.agentChatsPopup)
         }
         .background(chatBackground)
         // Allow the window to narrow down to the shell's compact minimum so it
@@ -14197,6 +14202,12 @@ extension ChatView {
         // The command palette sits over everything else in the window.
         if windowState.isCommandPalettePresented {
             windowState.dismissCommandPalette()
+            return nil
+        }
+
+        // The agent chats popup closes before Escape reaches the drawer or the run.
+        if windowState.agentChatsPopup.isPresented {
+            windowState.agentChatsPopup.dismiss()
             return nil
         }
 
