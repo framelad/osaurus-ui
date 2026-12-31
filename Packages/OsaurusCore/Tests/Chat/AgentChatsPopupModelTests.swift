@@ -108,6 +108,36 @@ struct AgentChatsPopupModelTests {
         #expect(clamped.frame.maxY <= narrow.maxY)
     }
 
+    @Test("a hover waits before opening, and leaving first cancels it")
+    @MainActor
+    func hoverDelayIgnoresASweep() async {
+        let popup = AgentChatsPopupController()
+        popup.hoverOpenDelay = 0.05
+        popup.hoverBegan(agent)
+        #expect(!popup.isPresented)
+        popup.hoverEndedAgent()
+        try? await Task.sleep(for: .milliseconds(120))
+        #expect(!popup.isPresented)
+
+        popup.hoverBegan(agent)
+        try? await Task.sleep(for: .milliseconds(120))
+        #expect(popup.isPresented)
+        #expect(popup.model.target == agent)
+        #expect(popup.model.mode == .hover)
+    }
+
+    @Test("hovering another agent does not replace a pinned popup after the hover delay")
+    @MainActor
+    func pinnedPopupIgnoresDelayedHover() async {
+        let popup = AgentChatsPopupController()
+        popup.hoverOpenDelay = 0.05
+        popup.clickAgent(agent)
+        popup.hoverBegan(other)
+        try? await Task.sleep(for: .milliseconds(120))
+        #expect(popup.model.target == agent)
+        #expect(popup.model.isPinned)
+    }
+
     @Test("the pointer keeps a hover popup while it is on the name, the popup, or the gap")
     func hoverBridgeCoversTheGap() {
         let agent = CGRect(x: 50, y: 40, width: 180, height: 32)

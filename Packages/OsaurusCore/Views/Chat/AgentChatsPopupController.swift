@@ -22,6 +22,10 @@ final class AgentChatsPopupController: ObservableObject {
 
     private var contentBuilder: (AgentChatsPopupTarget) -> AnyView = { _ in AnyView(EmptyView()) }
     private var hoverClose: DispatchWorkItem?
+    private var hoverOpen: DispatchWorkItem?
+    private var pendingHover: AgentChatsPopupTarget?
+    /// Overridden in tests so a sweep can be checked without the real pause.
+    var hoverOpenDelay: TimeInterval = AgentChatsPopupPlacement.hoverOpenDelay
 
     var isPresented: Bool { model.isOpen }
 
@@ -41,12 +45,38 @@ final class AgentChatsPopupController: ObservableObject {
     func hoverBegan(_ target: AgentChatsPopupTarget) {
         hoverClose?.cancel()
         hoverClose = nil
-        var next = model
-        next.hoverBegan(target)
-        commit(next)
+        // A pinned popup stays on its agent. Hovering another name does not
+        // schedule a replacement.
+        if model.isPinned {
+            cancelHoverOpen()
+            var next = model
+            next.hoverBegan(target)
+            commit(next)
+            return
+        }
+        if model.isOpen, model.target == target {
+            cancelHoverOpen()
+            var next = model
+            next.hoverBegan(target)
+            commit(next)
+            return
+        }
+        hoverOpen?.cancel()
+        pendingHover = target
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.pendingHover == target, !self.model.isPinned else { return }
+            self.pendingHover = nil
+            self.hoverOpen = nil
+            var next = self.model
+            next.hoverBegan(target)
+            self.commit(next)
+        }
+        hoverOpen = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + hoverOpenDelay, execute: work)
     }
 
     func hoverEndedAgent() {
+        cancelHoverOpen()
         scheduleHoverClose { model in
             model.hoverEndedAgent()
         }
@@ -69,6 +99,7 @@ final class AgentChatsPopupController: ObservableObject {
     func clickAgent(_ target: AgentChatsPopupTarget) {
         hoverClose?.cancel()
         hoverClose = nil
+        cancelHoverOpen()
         var next = model
         next.clickAgent(target)
         commit(next)
@@ -77,6 +108,7 @@ final class AgentChatsPopupController: ObservableObject {
     func dismiss() {
         hoverClose?.cancel()
         hoverClose = nil
+        cancelHoverOpen()
         guard model.isOpen else { return }
         var next = model
         next.dismiss()
@@ -118,6 +150,12 @@ final class AgentChatsPopupController: ObservableObject {
         }
     }
 
+    private func cancelHoverOpen() {
+        hoverOpen?.cancel()
+        hoverOpen = nil
+        pendingHover = nil
+    }
+
     private func scheduleHoverClose(_ apply: @escaping (inout AgentChatsPopupModel) -> Void) {
         hoverClose?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -149,28 +187,31 @@ struct AgentChatsPopupHost: View {
                 // event monitor, so empty overlay space stays click-through.
                 Color.clear.allowsHitTesting(false)
                 if let target = popup.model.target, popup.model.isOpen, let anchor = popup.frames[target] {
-                    let size = CGSize(
-                        width: AgentChatsPopupPlacement.width,
-                        height: min(max(measuredHeight, 44), AgentChatsPopupPlacement.maxHeight)
-                    )
+                    let height = min(max(measuredHeight, 44), AgentChatsPopupPlacement.maxHeight)
+                    let size = CGSize(width: AgentChatsPopupPlacement.width, height: height)
                     let placed = AgentChatsPopupPlacement.frame(
                         anchor: anchor,
                         size: size,
                         bounds: CGRect(origin: .zero, size: proxy.size).insetBy(dx: 8, dy: 8)
                     )
-                    popup.content(for: target)
-                        .id(popup.contentGeneration)
-                        .frame(width: AgentChatsPopupPlacement.width, alignment: .topLeading)
-                        .frame(maxHeight: AgentChatsPopupPlacement.maxHeight, alignment: .top)
-                        .background {
-                            GeometryReader { card in
-                                Color.clear.preference(key: AgentChatsPopupHeightKey.self, value: card.size.height)
+                    // The list sizes itself. A short list stays short; a list
+                    // taller than the maximum scrolls inside that maximum.
+                    ScrollView {
+                        popup.content(for: target)
+                            .id(popup.contentGeneration)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .background {
+                                GeometryReader { card in
+                                    Color.clear.preference(
+                                        key: AgentChatsPopupHeightKey.self, value: card.size.height)
+                                }
                             }
-                        }
-                        .onPreferenceChange(AgentChatsPopupHeightKey.self) { height in
-                            if height > 0, abs(height - measuredHeight) > 0.5 { measuredHeight = height }
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: theme.radius.large, style: .continuous))
+                    }
+                    .frame(width: AgentChatsPopupPlacement.width, height: height, alignment: .top)
+                    .onPreferenceChange(AgentChatsPopupHeightKey.self) { measured in
+                        if measured > 0, abs(measured - measuredHeight) > 0.5 { measuredHeight = measured }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: theme.radius.large, style: .continuous))
                         .settingsChrome(.overlay)
                         .themeElevation(theme.elevation.overlay)
                         .onHover { popup.popupPointer(inside: $0) }
@@ -249,6 +290,15 @@ private final class AgentChatsPopupDismissView: NSView {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .mouseMoved, .keyDown]) { [weak self] event in
             guard let self, let popup = self.popup, popup.isPresented, let window = self.window else { return event }
+            // A chat menu is a child panel. While it is open, a click on a
+            // menu item is outside the popup frame; closing then would tear
+            // the row down before Rename, Delete, or Open in New Tab runs.
+            if Self.childPanelHoldsPopup(window) {
+                if event.type == .mouseMoved, event.window === window || event.window == nil {
+                    popup.pointerMoved(self.convert(event.locationInWindow, from: nil))
+                }
+                return event
+            }
             if event.type == .keyDown {
                 // Escape closes the popup even when the chat key monitor
                 // does not see this window as key.
@@ -279,5 +329,14 @@ private final class AgentChatsPopupDismissView: NSView {
     func stopMonitor() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+    }
+
+    /// True while a menu, sheet, or other child window of the chat window is visible.
+    private static func childPanelHoldsPopup(_ window: NSWindow) -> Bool {
+        if window.attachedSheet != nil { return true }
+        return NSApp.windows.contains { candidate in
+            candidate.isVisible && candidate !== window
+                && (candidate.parent === window || candidate.sheetParent === window)
+        }
     }
 }

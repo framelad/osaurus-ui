@@ -94,6 +94,9 @@ enum AgentChatsPopupPlacement {
     static let maxHeight: CGFloat = 360
     /// Extra hit slop so the pointer can cross from the name into the popup.
     static let hoverSlop: CGFloat = 8
+    /// Pause before a hover opens the popup, so sweeping the list does not
+    /// flash a popup on every agent the pointer crosses.
+    static let hoverOpenDelay: TimeInterval = 0.28
 
     /// Places the popup beside the agent on the side with room, fully
     /// inside `bounds`. The chat sidebar sits on the window's leading edge,

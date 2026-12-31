@@ -398,8 +398,7 @@ struct ChatSessionSidebar: View {
         let visible = Self.navigatorVisibleChats(
             recent, cap: Self.chatsPerAgent, activeIds: Set(activityMonitor.statuses.keys))
         let total = Self.allChatsCount(conversations.sessions, agentId: agent.id)
-        ScrollView {
-            VStack(alignment: .leading, spacing: theme.space.s2) {
+        VStack(alignment: .leading, spacing: theme.space.s2) {
                 Text(verbatim: agent.displayName)
                     .textStyle(.label, weight: 500)
                     .foregroundStyle(theme.text.secondary)
@@ -421,7 +420,7 @@ struct ChatSessionSidebar: View {
                         .frame(height: NavigatorRowMetrics.rowHeight)
                 }
                 ForEach(visible) { chat in
-                    navigatorConversationRow(chat, agent: agent)
+                    navigatorConversationRow(chat, agent: agent, popupLeading: true)
                 }
                 if let onShowAllChats, recent.count > visible.count || (!isFilteringNavigator && total > visible.count) {
                     Button {
@@ -433,7 +432,7 @@ struct ChatSessionSidebar: View {
                             .monospacedDigit()
                             .foregroundStyle(theme.text.tertiary)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.leading, NavigatorRowMetrics.textLeading)
+                            .padding(.leading, NavigatorRowMetrics.leadingInset)
                             .frame(height: NavigatorRowMetrics.rowHeight)
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain)
@@ -441,7 +440,6 @@ struct ChatSessionSidebar: View {
             }
             .padding(.horizontal, theme.space.s4)
             .padding(.bottom, theme.space.s8)
-        }
         .frame(width: AgentChatsPopupPlacement.width)
         .accessibilityLabel(Text(verbatim: agent.displayName))
     }
@@ -510,7 +508,8 @@ struct ChatSessionSidebar: View {
     /// move into a project: they belong to their workspace's row.
     private func navigatorConversationRow(
         _ chat: HistoryItem, agent: Agent?, showsAgentAvatar: Bool = false,
-        sharedAvatar: SharedAgentIdentity? = nil, workspaceRowKey: String? = nil
+        sharedAvatar: SharedAgentIdentity? = nil, workspaceRowKey: String? = nil,
+        popupLeading: Bool = false
     ) -> some View {
         let live = openChats.first { $0.id == chat.openTabId }?.session
         let metadata = chat.saved ?? ChatSessionData(id: chat.id, title: chat.title,
@@ -520,7 +519,8 @@ struct ChatSessionSidebar: View {
         let selection = rowSelection(for: chat)
         return SessionRow(session: metadata, agent: agent, isSelected: chat.isSelected,
             selection: selection,
-            navigatorStyle: true, showsAgentAvatar: showsAgentAvatar, sharedAvatar: sharedAvatar,
+            navigatorStyle: true, showsAgentAvatar: showsAgentAvatar, popupLeading: popupLeading,
+            sharedAvatar: sharedAvatar,
             activityStatus: activityMonitor.statuses[chat.id],
             isEditing: navigatorRenameId == chat.id,
             onSelect: {
@@ -1578,8 +1578,7 @@ struct ChatSessionSidebar: View {
             let count = visibleWorkspaceChatCounts[key] ?? 5
             let visible = Self.navigatorVisibleChats(
                 listed, cap: count, activeIds: Set(activityMonitor.statuses.keys))
-            ScrollView {
-                VStack(alignment: .leading, spacing: theme.space.s2) {
+            VStack(alignment: .leading, spacing: theme.space.s2) {
                     Text(verbatim: identity.name)
                         .textStyle(.label, weight: 500)
                         .foregroundStyle(theme.text.secondary)
@@ -1593,7 +1592,8 @@ struct ChatSessionSidebar: View {
                             .frame(height: NavigatorRowMetrics.rowHeight)
                     }
                     ForEach(visible) { chat in
-                        navigatorConversationRow(chat, agent: identity.localAgent, workspaceRowKey: key)
+                        navigatorConversationRow(
+                            chat, agent: identity.localAgent, workspaceRowKey: key, popupLeading: true)
                     }
                     if listed.count > visible.count {
                         Button { visibleWorkspaceChatCounts[key] = count + 5 } label: {
@@ -1601,7 +1601,7 @@ struct ChatSessionSidebar: View {
                                 .textStyle(.label)
                                 .foregroundStyle(theme.text.tertiary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.leading, NavigatorRowMetrics.textLeading)
+                                .padding(.leading, NavigatorRowMetrics.leadingInset)
                                 .frame(height: NavigatorRowMetrics.rowHeight)
                                 .contentShape(Rectangle())
                         }.buttonStyle(.plain)
@@ -1609,7 +1609,6 @@ struct ChatSessionSidebar: View {
                 }
                 .padding(.horizontal, theme.space.s4)
                 .padding(.bottom, theme.space.s8)
-            }
             .frame(width: AgentChatsPopupPlacement.width)
         }
     }
@@ -3346,6 +3345,9 @@ private struct SessionRow: View {
     /// Navigator rows outside their agent's group (Pinned) show the agent's
     /// avatar in the icon column.
     var showsAgentAvatar: Bool = false
+    /// Chat rows in the agent popup drop the empty icon column, so the title
+    /// starts at the leading inset instead of after a blank indent.
+    var popupLeading: Bool = false
     /// A teammate's agent, for a pinned workspace chat's avatar.
     var sharedAvatar: SharedAgentIdentity? = nil
     /// True while this session is in the freshly-imported flash window;
@@ -3606,10 +3608,14 @@ private struct SessionRow: View {
     private var navigatorRow: some View {
         let trailingControl = environmentTheme.assignedMetric(
             SettingsButtonSize.extraSmall.assignment("height"), fallback: environmentTheme.space.s24)
+        let showsIconColumn = !popupLeading || showsCheckbox || activityStatus != nil
+            || (showsAgentAvatar && (sharedAvatar != nil || agent != nil))
         return HStack(spacing: theme.space.s0) {
             Button(action: handleNavigatorClick) {
                 HStack(spacing: theme.space.s0) {
                     // A real view, so the column keeps its width when empty.
+                    // Popup rows omit the column when it would be blank.
+                    if showsIconColumn {
                     ZStack {
                         if showsCheckbox, let selection {
                             selectionCheckbox(selection)
@@ -3657,7 +3663,9 @@ private struct SessionRow: View {
                     .animation(navigatorActivityAnimation, value: activityStatus)
                     .padding(.leading, NavigatorRowMetrics.leadingInset)
                     .padding(.trailing, NavigatorRowMetrics.iconGap)
+                    }
                     Text(session.title.isEmpty ? L("New chat") : session.title)
+                        .padding(.leading, showsIconColumn ? 0 : NavigatorRowMetrics.leadingInset)
                         .textStyle(.label)
                         .foregroundStyle(
                             isSelected || activityStatus == .waitingForInput

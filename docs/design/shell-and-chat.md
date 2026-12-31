@@ -44,20 +44,24 @@ Rules that follow from this:
   picks. Opening the All chats page is
   navigation too.
 - An agent's chats are not listed under the agent. Hovering the agent
-  name opens that agent's chats in a popup beside the row; the hover
-  popup stays while the pointer is on the name or the popup, and closes
-  when the pointer leaves both. Clicking the name pins the popup open
-  until a click closes it. A click away or Escape also closes it.
-  Clicking a chat in the popup opens it. The popup stays fully inside the
-  window and slides out beside the agent on the side with room. The chat
-  sidebar sits on the window's left edge, so that side is the right of
-  the agent.
+  name opens that agent's chats in a popup beside the row after a short
+  pause, so sweeping the list does not flash a popup on every name. The
+  hover popup stays while the pointer is on the name or the popup, and
+  closes when the pointer leaves both. Clicking the name pins the popup
+  open until a click closes it. While it is pinned, hovering another
+  agent does not replace it. A click away or Escape also closes it.
+  Clicking a chat in the popup opens it. The popup is as tall as its
+  list, up to a maximum, and scrolls when the list is taller than that.
+  Chat titles in the popup start at the leading inset, with no empty
+  icon column. The popup stays fully inside the window and slides out
+  beside the agent on the side with room. The chat sidebar sits on the
+  window's left edge, so that side is the right of the agent.
 - All chats is a page of the Chat destination's content column
   (`ChatWindowState.chatPage`, `AllChatsPage`), not a context lens. The
   sidebar row `All chats` sits first under the search (clock glyph, the
   count of chats that are not archived) and is highlighted while the page
   is on screen. Chats of hidden built-ins (the Configurator's New Agent
-  chats) are neither listed nor counted (`AllChatsModel.isListed`). An
+  chats) are neither listed nor counted (`AllChatsModel.isListed`). The
   chats popup lists five chats (`chatsPerAgent`); when it has more,
   `All N chats` opens the page filtered to it, and the list
   never grows in place. While the sidebar search has a query, a last row
