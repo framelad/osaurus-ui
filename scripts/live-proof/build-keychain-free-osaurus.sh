@@ -32,7 +32,7 @@ echo "bundle_id=$BUNDLE_ID"
 echo "user_defaults_domain=$BUNDLE_ID"
 
 env \
-  DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}" \
+  DEVELOPER_DIR="${DEVELOPER_DIR:-$HOME/Applications/Xcode.app/Contents/Developer}" \
   xcodebuild \
     -workspace "$ROOT/osaurus.xcworkspace" \
     -scheme osaurus-cli \
@@ -48,7 +48,7 @@ env \
     build
 
 env \
-  DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}" \
+  DEVELOPER_DIR="${DEVELOPER_DIR:-$HOME/Applications/Xcode.app/Contents/Developer}" \
   OSAURUS_DISABLE_KEYCHAIN_FOR_TESTS=1 \
   xcodebuild \
     -workspace "$ROOT/osaurus.xcworkspace" \

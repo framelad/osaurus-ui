@@ -311,6 +311,13 @@ private extension osaurusApp {
             .modifier(WindowShortcut(command: .stopGenerating))
 
             Button {
+                Task { @MainActor in ChatWindowManager.shared.deleteChatInFocusedWindow() }
+            } label: {
+                MenuLabel(AppShortcut.deleteChat.title, AppMenuSymbol.deleteChat)
+            }
+            .modifier(WindowShortcut(command: .deleteChat))
+
+            Button {
                 Task { @MainActor in ChatWindowManager.shared.focusMessageFieldInFocusedWindow() }
             } label: {
                 MenuLabel(AppShortcut.focusMessageField.title, AppMenuSymbol.focusMessageField)

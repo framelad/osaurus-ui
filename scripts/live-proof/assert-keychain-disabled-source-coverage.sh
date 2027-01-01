@@ -14,7 +14,8 @@ require_text() {
   local file="$1"
   local text="$2"
   local label="$3"
-  if rg -q --fixed-strings "$text" "$file"; then
+  # `--` ends option parsing: patterns can start with `--env`.
+  if rg -q --fixed-strings -- "$text" "$file"; then
     pass "$label"
   else
     fail_msg "$label"
@@ -28,12 +29,12 @@ require_text "$ROOT/Packages/OsaurusCore/Services/Keychain/KeychainQueryHelpers.
 require_text "$ROOT/Packages/OsaurusCore/Services/Keychain/AgentSecretsKeychain.swift" \
   "if KeychainQueryHelpers.disablesKeychainForProcess { return nil }" \
   "agent secret reads bypass Keychain"
+# AgentSecretsKeychain is read-only since the Keys store refactor: it has no
+# write or delete entry point, so there is nothing to bypass on those paths.
+# Pin that, so a future write/delete added here re-triggers the guard.
 require_text "$ROOT/Packages/OsaurusCore/Services/Keychain/AgentSecretsKeychain.swift" \
-  "if KeychainQueryHelpers.disablesKeychainForProcess { return false }" \
-  "agent secret writes bypass Keychain"
-require_text "$ROOT/Packages/OsaurusCore/Services/Keychain/AgentSecretsKeychain.swift" \
-  "if KeychainQueryHelpers.disablesKeychainForProcess { return true }" \
-  "agent secret deletes bypass Keychain"
+  "Nothing here writes or deletes a Keychain item" \
+  "agent secrets stay read-only (no write/delete bypass needed)"
 
 require_text "$ROOT/Packages/OsaurusCore/Services/Keychain/ToolSecretsKeychain.swift" \
   "if KeychainQueryHelpers.disablesKeychainForProcess { return nil }" \

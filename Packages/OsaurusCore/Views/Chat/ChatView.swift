@@ -11661,7 +11661,13 @@ struct ChatView: View {
                 secondaryButton: .cancel(L("Later")) { session.clearInsufficientFundsRetryState() }
             )
             .themedAlertScope(.chat(windowState.windowId))
-            .overlay(ThemedAlertHost(scope: .chat(windowState.windowId)))
+            .overlay {
+                // The palette draws this window's dialogs while it is open,
+                // so a confirmation can sit above the palette card.
+                if !windowState.isCommandPalettePresented {
+                    ThemedAlertHost(scope: .chat(windowState.windowId))
+                }
+            }
             // osaurus_config plan-review approvals: the dedicated diff
             // dialog every apply awaits. A presenter, not a surface — it
             // routes the request into this window's ThemedAlertHost, only

@@ -348,7 +348,14 @@ calls the sidebar, rail and menus use.
   and stop at the ends. Return opens. Escape, ⌘K, ⌘W or a click outside
   dismisses and gives focus back. These keys and typing stay in the
   palette, and an input method keeps them while composing. The palette
-  does not open over a dialog and closes when one appears.
+  does not open over a dialog.
+- **Delete Chat** ⇧⌘⌫, also in Chat ▸ Delete Chat and as a palette
+  command, deletes the highlighted chat (or the open chat when a command
+  is highlighted). It uses the same confirmation as a tab or sidebar
+  Delete. The confirmation draws above the palette; Cancel leaves the
+  list as it was, and Delete removes the chat and refreshes the results
+  without closing the palette. Deleting the chat on screen moves to a
+  remaining tab, or to a blank chat when none remain.
 
 ## Agent Mindmap
 

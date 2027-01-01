@@ -52,6 +52,9 @@ final class CommandPaletteController: ObservableObject {
     private var focusTask: Task<Void, Never>?
     /// What was on screen when the palette opened.
     private var openedOn: (surface: ChatWindowState.MainSurface, tab: UUID)?
+    /// Deleting the chat on screen can move the tab. The palette stays
+    /// up and treats that move as its own.
+    private var settlingAfterDelete = false
 
     var items: [CommandPaletteModel.Item] { CommandPaletteModel.items(in: sections) }
 
@@ -231,10 +234,47 @@ final class CommandPaletteController: ObservableObject {
 
     /// The window moved on underneath (a tab shortcut, a notification).
     func dismissIfWindowMoved() {
+        guard !settlingAfterDelete else { return }
         guard let state = windowState, let openedOn,
             state.mainSurface != openedOn.surface || state.activeTabId != openedOn.tab
         else { return }
         state.dismissCommandPalette()
+    }
+
+    func beginSettlingAfterDelete() {
+        settlingAfterDelete = true
+    }
+
+    /// Reload chats and commands after a delete, keep the query, and
+    /// highlight the row that slid into the deleted one's place.
+    func finishSettlingAfterDelete() {
+        guard let state = windowState else {
+            settlingAfterDelete = false
+            return
+        }
+        let previous = highlightedId
+        let previousIndex = items.firstIndex(where: { $0.id == previous })
+        let found = state.commandPaletteChats(saved: ChatSessionsManager.shared.sessions)
+        chats = found.chats
+        badges = found.badges
+        let offered = state.commandPaletteActions()
+        commands = offered.map(\.command)
+        actions = Dictionary(offered.map { ($0.command.id, $0) }, uniquingKeysWith: { first, _ in first })
+        messageMatches = messageMatches.intersection(Set(chats.map(\.id)))
+        pickedId = nil
+        refresh()
+        if let previous, items.contains(where: { $0.id == previous }) {
+            highlightedId = previous
+            pickedId = previous
+        } else if let previousIndex, !items.isEmpty {
+            let next = items[min(previousIndex, items.count - 1)]
+            highlightedId = next.id
+            pickedId = next.id
+        }
+        openedOn = (state.mainSurface, state.activeTabId)
+        settlingAfterDelete = false
+        scrollRequest &+= 1
+        focusField()
     }
 
     func dismiss() {
@@ -246,6 +286,12 @@ final class CommandPaletteController: ObservableObject {
     func handle(_ event: NSEvent, in window: NSWindow) -> Bool {
         guard event.type == .keyDown else { return false }
         if self.window == nil { self.window = window }
+        // A confirmation above the palette owns Return, Escape and typing.
+        if let state = windowState,
+            ThemedAlertCenter.shared.active(for: .chat(state.windowId)) != nil
+        {
+            return false
+        }
         let flags = event.modifierFlags
         focusField()
         guard
@@ -271,7 +317,9 @@ final class CommandPaletteController: ObservableObject {
     /// `ChatPanel`'s entry. Before the palette's view is up, Return and
     /// Escape still stay away from the window behind it.
     static func route(_ event: NSEvent, in window: NSWindow, state: ChatWindowState) -> Bool {
-        guard state.isCommandPalettePresented, event.type == .keyDown, window.attachedSheet == nil else {
+        guard state.isCommandPalettePresented, event.type == .keyDown, window.attachedSheet == nil,
+            ThemedAlertCenter.shared.active(for: .chat(state.windowId)) == nil
+        else {
             return false
         }
         if let controller = state.commandPalette { return controller.handle(event, in: window) }

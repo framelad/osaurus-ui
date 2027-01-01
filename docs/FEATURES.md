@@ -873,7 +873,7 @@ Write plugin scripts beside `plugin.json` before registration; the registrar pac
 - Automatic session persistence
 - Session history with sidebar navigation. Chats stay off the agent list; hover or click an agent to open its chats in a popup beside the row
 - **Tabs** — a tab strip in the title bar holds the chats opened in the window across agents, leaving out background runs until opened; **Open in New Tab** in a chat's menu, drag to reorder, and tabs come back after relaunch
-- **Command palette** — **⌘K** searches chats by title, agent and message text, runs commands, and switches to the chosen chat from anywhere in the window
+- **Command palette** — **⌘K** searches chats by title, agent and message text, runs commands, and switches to the chosen chat from anywhere in the window. **⇧⌘⌫** deletes the highlighted chat after the usual confirmation and refreshes the list
 - **Agent Mindmap** — **⇧⌘K** or the navigation rail shows every agent in a circle with its chats as clouds and up to four of its Action Bar quick actions; running agents glow, and dragged positions are remembered; scroll, double-click, pinch, **⌘+** / **⌘−** zoom it and **⌘0** resets the view; opening it from Chat blinks the agent and chat you came from, and a clock beside each custom agent opens its Automations in Settings; six header buttons turn background scenes on and off
 - Per-session model selection
 - Context token estimation display
@@ -887,6 +887,7 @@ Write plugin scripts beside `plugin.json` before registration; the registrar pac
 - **⌘K** opens the command palette. Type to filter, **↑/↓** to move, **Return** to open, and **Escape** to dismiss. **⌘K** then **Return** goes back to the previous tab.
 - **⇧⌘K** opens the Agent Mindmap and closes it again.
 - While the Agent Mindmap is open, **⌘+** and **⌘−** zoom it and **⌘0** resets the view; elsewhere they keep changing the text size.
+- **⇧⌘⌫** deletes the open chat, or the chat highlighted in the ⌘K palette, after the same confirmation as Delete in a tab or the sidebar. Cancel leaves the chat. Confirming the open chat moves to a remaining tab, or to a blank chat when it was the last one.
 - **⌘T** opens a tab, **⌘W** closes it, **⇧⌘T** reopens it, **⌃⇥ / ⌃⇧⇥** cycle tabs, and **⌘1–⌘9** pick one.
 - **Escape** cancels one interaction in the active window. For example, if Find is open while a reply streams, the first press dismisses Find and the next stops the reply. With nothing to cancel, the chat stays open and the draft stays intact.
 - **⌘.** (Command-period) stops the visible chat or workflow run. **⌘[** goes back and **⌘W** closes a tab or window. Closing does not guarantee that work stops.

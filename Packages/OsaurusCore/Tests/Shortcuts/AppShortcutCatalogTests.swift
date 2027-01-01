@@ -114,6 +114,8 @@ struct AppShortcutCatalogTests {
         #expect(AppShortcut.nextAgent.keys.displayString == "⌥⌘↓")
         #expect(AppShortcut.showPreviousTab.keys.displayString == "⌃⇧⇥")
         #expect(AppShortcut.selectTabByNumber.displayString(cmdNStartsNewChat: true) == "⌘1–⌘9")
+        #expect(AppShortcut.deleteChat.keys.displayString == "⇧⌘⌫")
+        #expect(AppShortcut.deleteChat.category == .chat)
     }
 
     @Test
@@ -185,5 +187,14 @@ struct AppShortcutCatalogTests {
         #expect(try index(1, tabs: 0) == nil)
         let shifted = try keyEvent("1", keyCode: kVK_ANSI_1, [.command, .shift])
         #expect(AppShortcut.tabIndex(for: shifted, tabCount: 3) == nil)
+    }
+
+    @Test
+    func deleteChatMatchesShiftCommandDelete() throws {
+        let chord = try keyEvent("\u{7f}", keyCode: kVK_Delete, [.command, .shift])
+        #expect(AppShortcut.deleteChat.keys.matches(chord))
+        #expect(AppShortcut.matching(chord, among: [.deleteChat, .stopGenerating]) == .deleteChat)
+        let plain = try keyEvent("\u{7f}", keyCode: kVK_Delete, .command)
+        #expect(!AppShortcut.deleteChat.keys.matches(plain))
     }
 }
