@@ -42,10 +42,10 @@ struct ChatSidebarNewChatTests {
         #expect(ChatSessionSidebar.listsLiveChat(isUntouched: false, isOnScreen: false, underAgent: true))
     }
 
-    @Test("a closed agent opens to its new chat; an open one folds without navigating")
+    @Test("clicking an agent pins its chats popup; clicking the pinned agent closes it")
     func agentRowClick() {
-        #expect(ChatSessionSidebar.agentRowClick(isOpen: false) == .openToNewChat)
-        #expect(ChatSessionSidebar.agentRowClick(isOpen: true) == .close)
+        #expect(ChatSessionSidebar.agentRowClick(isPinnedOpen: false) == .openPopup)
+        #expect(ChatSessionSidebar.agentRowClick(isPinnedOpen: true) == .close)
     }
 
     @Test("deleting an agent counts every one of its chats, archived and pinned too")

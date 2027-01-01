@@ -1237,6 +1237,8 @@ final class ChatWindowState: ObservableObject {
     var commandPalettePresentation = 0
     /// The open palette, which `ChatPanel` offers keys to.
     weak var commandPalette: CommandPaletteController?
+    /// The agent chats popup beside a sidebar agent row.
+    let agentChatsPopup = AgentChatsPopupController()
 
     /// Find (⌘F): the conversation's find bar, or Search Settings on the
     /// Settings page. Other full-window pages have nothing to find in.
