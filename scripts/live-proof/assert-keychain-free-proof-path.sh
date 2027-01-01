@@ -11,7 +11,8 @@ check_contains() {
   local file="$1"
   local pattern="$2"
   local label="$3"
-  if ! rg -q --fixed-strings "$pattern" "$file"; then
+  # `--` ends option parsing: patterns can start with `--env`.
+  if ! rg -q --fixed-strings -- "$pattern" "$file"; then
     echo "FAIL missing $label in $file" >&2
     fail=1
   else
@@ -58,7 +59,7 @@ check_contains "$UI_LAUNCHER" "/usr/bin/open -n" "UI launcher uses LaunchService
 check_absent_regex "$UI_LAUNCHER" '(^|[^[:alnum:]_])(security|notarytool|xcodebuild)([[:space:]]|$)' "keychain/build command"
 
 check_contains "$BUILDER" "OSAURUS_DISABLE_KEYCHAIN_FOR_TESTS=1" "builder disables keychain"
-check_contains "$BUILDER" "DEVELOPER_DIR=\"\${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}\"" "builder selects full Xcode"
+check_contains "$BUILDER" "DEVELOPER_DIR=\"\${DEVELOPER_DIR:-\$HOME/Applications/Xcode.app/Contents/Developer}\"" "builder selects full Xcode"
 check_contains "$BUILDER" "CODE_SIGNING_ALLOWED=NO" "builder disables code signing"
 check_contains "$BUILDER" "CODE_SIGNING_REQUIRED=NO" "builder disables required signing"
 check_contains "$BUILDER" "CODE_SIGN_IDENTITY=" "builder clears signing identity"
@@ -74,7 +75,7 @@ check_absent_regex "$BUILDER" '(^|[^[:alnum:]_])(open|security|notarytool)([[:sp
 check_contains "$ROOT/Packages/OsaurusCore/Services/Keychain/KeychainQueryHelpers.swift" "disablesKeychainForProcess" "shared keychain-disabled process flag"
 check_contains "$ROOT/Packages/OsaurusCore/Services/Keychain/AgentSecretsKeychain.swift" "if KeychainQueryHelpers.disablesKeychainForProcess { return nil }" "agent secret read bypass"
 check_contains "$ROOT/Packages/OsaurusCore/Services/Keychain/ToolSecretsKeychain.swift" "if KeychainQueryHelpers.disablesKeychainForProcess { return nil }" "tool secret read bypass"
-check_contains "$ROOT/Packages/OsaurusCore/Services/Provider/RemoteProviderKeychain.swift" "if KeychainQueryHelpers.disablesKeychainForProcess { return nil }" "remote provider read bypass"
+check_contains "$ROOT/Packages/OsaurusCore/Services/Provider/RemoteProviderKeychain.swift" "if KeychainQueryHelpers.disablesKeychain(for: service) { return nil }" "remote provider read bypass"
 check_contains "$ROOT/Packages/OsaurusCore/Services/MCP/MCPProviderKeychain.swift" "if KeychainQueryHelpers.disablesKeychainForProcess { return nil }" "mcp provider read bypass"
 check_contains "$ROOT/Packages/OsaurusCore/Identity/StorageKeyManager.swift" "if Self.disablesKeychainForProcess { return nil }" "storage keychain read bypass"
 
