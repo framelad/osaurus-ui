@@ -613,7 +613,7 @@ public final class ChatWindowManager: NSObject, ObservableObject {
             withAnimation(state.theme.motion.springAnimation) { state.isSettingsSidebarCollapsed.toggle() }
             return
         }
-        if state.mainSurface == .insights || state.mainSurface == .help {
+        if state.hasNoSidebar {
             return
         }
         withAnimation(state.theme.motion.quick) {
@@ -659,6 +659,11 @@ public final class ChatWindowManager: NSObject, ObservableObject {
     /// View ▸ Command Palette (⌘K).
     public func toggleCommandPaletteInFocusedWindow() {
         keyChatWindowState?.toggleCommandPalette()
+    }
+
+    /// View ▸ Agent Mindmap (⇧⌘K).
+    public func toggleAgentMindmapInFocusedWindow() {
+        keyChatWindowState?.toggleAgentMindmap()
     }
 
     /// File ▸ Reopen Closed Tab (⇧⌘T).
@@ -2005,6 +2010,21 @@ extension ChatWindowManager {
         window.isOpaque = true
         window.backgroundColor = .windowBackgroundColor
     }
+
+    /// The map's zoom keys: the View menu's ⌘= / ⌘− / ⌘0, plus ⌘+ as typed
+    /// with Shift on layouts where "+" needs it.
+    static func agentMindmapZoomCommand(for event: NSEvent) -> AgentMindmapZoomRequest.Command? {
+        if AppShortcut.zoomIn.keys.matches(event) { return .zoomIn }
+        if AppShortcut.zoomOut.keys.matches(event) { return .zoomOut }
+        if AppShortcut.actualSize.keys.matches(event) { return .resetView }
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard flags == [.command, .shift] else { return nil }
+        switch event.charactersIgnoringModifiers {
+        case "+", "=": return .zoomIn
+        case "_", "-": return .zoomOut
+        default: return nil
+        }
+    }
 }
 
 final class ChatPanel: NSPanel {
@@ -2142,11 +2162,21 @@ final class ChatPanel: NSPanel {
 
     private func handleShortcutBeforeViews(_ event: NSEvent, state: ChatWindowState) -> Bool {
         let inWorkflowsLibrary = state.mainSurface == .workflows && state.showsWorkflowLibrary
-        switch AppShortcut.matching(event, among: [.commandPalette, .newWorkflow, .showNextTab, .showPreviousTab]) {
+        if state.showsAgentMindmap, attachedSheet == nil, let command = ChatWindowManager.agentMindmapZoomCommand(for: event) {
+            // On the open map ⌘+ / ⌘− / ⌘0 zoom the map; elsewhere they stay
+            // the menu's text-size commands.
+            if !event.isARepeat || command != .resetView { state.zoomAgentMindmap(command) }
+            return true
+        }
+        switch AppShortcut.matching(event, among: [.commandPalette, .agentMindmap, .newWorkflow, .showNextTab, .showPreviousTab]) {
         case .commandPalette?:
             // Ahead of the views, so a text view never takes ⌘K for itself.
             guard attachedSheet == nil else { return false }
             if !event.isARepeat { state.toggleCommandPalette() }
+            return true
+        case .agentMindmap?:
+            guard attachedSheet == nil else { return false }
+            if !event.isARepeat { state.toggleAgentMindmap() }
             return true
         case .newWorkflow? where inWorkflowsLibrary:
             withAnimation(state.theme.motion.quick) { state.showNewWorkflow() }

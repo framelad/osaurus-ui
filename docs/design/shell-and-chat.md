@@ -16,8 +16,8 @@ The window has one job per column, left to right, plus one floating card:
 
 | Column | Holds | Scope |
 | --- | --- | --- |
-| Navigation rail | Destinations: Home, Chat, Workflows; Usage, Insights and Settings at the bottom. Home shows a dot while something needs the person | The app |
-| Sidebar | Chat: the Orchestrator, Pinned chats, Agents, each agent's chats, agents on other Macs, workspace agents, agents shared with you. Workflows: search, Home, Pinned, All workflows, Drafts, Workspaces, New workflow, Osaurus Store. Home has none | The destination on screen |
+| Navigation rail | Destinations: Home, Chat, Agent Mindmap, Workflows; Usage, Insights and Settings at the bottom. Home shows a dot while something needs the person | The app |
+| Sidebar | Chat: the Orchestrator, Pinned chats, Agents, agents on other Macs, workspace agents, agents shared with you. An agent's chats open in a popup beside that agent. Workflows: search, Home, Pinned, All workflows, Drafts, Workspaces, New workflow, Osaurus Store. Home has none | The destination on screen |
 | Content | Chat: the conversation (tab strip, thread, notices, composer). Workflows: the page picked in its sidebar. Home: what needs the person, what workflows did, and what is new | The chat or page on screen |
 | Context panel (floating card) | File Changes for the chat on screen, only once it has some | The chat on screen |
 
@@ -41,15 +41,28 @@ Rules that follow from this:
   belongs to Chat; Workflows has none.
 - The sidebar navigates. Opening a chat, starting one, or switching agents
   from it is navigation, so in a compact window the drawer closes on those
-  picks (folding an agent keeps it open). Opening the All chats page is
+  picks. Opening the All chats page is
   navigation too.
+- An agent's chats are not listed under the agent. Hovering the agent
+  name opens that agent's chats in a popup beside the row after a short
+  pause, so sweeping the list does not flash a popup on every name. The
+  hover popup stays while the pointer is on the name or the popup, and
+  closes when the pointer leaves both. Clicking the name pins the popup
+  open until a click closes it. While it is pinned, hovering another
+  agent does not replace it. A click away or Escape also closes it.
+  Clicking a chat in the popup opens it. The popup is as tall as its
+  list, up to a maximum, and scrolls when the list is taller than that.
+  Chat titles in the popup start at the leading inset, with no empty
+  icon column. The popup stays fully inside the window and slides out
+  beside the agent on the side with room. The chat sidebar sits on the
+  window's left edge, so that side is the right of the agent.
 - All chats is a page of the Chat destination's content column
   (`ChatWindowState.chatPage`, `AllChatsPage`), not a context lens. The
   sidebar row `All chats` sits first under the search (clock glyph, the
   count of chats that are not archived) and is highlighted while the page
   is on screen. Chats of hidden built-ins (the Configurator's New Agent
-  chats) are neither listed nor counted (`AllChatsModel.isListed`). An
-  open agent lists five chats (`chatsPerAgent`); when it has more,
+  chats) are neither listed nor counted (`AllChatsModel.isListed`). The
+  chats popup lists five chats (`chatsPerAgent`); when it has more,
   `All N chats` opens the page filtered to it, and the list
   never grows in place. While the sidebar search has a query, a last row
   `Search messages for "<query>"` opens the page with that query. The
@@ -82,13 +95,13 @@ Rules that follow from this:
   Archived chip). The sidebar never lists archived chats, except one a
   run is live on; they are found on the All chats page. Workflow runs
   are in the Workflows destination, not here.
-- An open agent's first row is `New chat` (plus glyph in the icon
+- The chats popup's first row is `New chat` (plus glyph in the icon
   column; hidden while searching), then its chats. An untouched chat
   (`ChatSessionSidebar.isUntouchedChat`) is that row, never a row of its
-  own under the agent; it gets its own row once it has a message. An
-  agent with no chats shows only `New chat`. Clicking a closed agent
-  opens it and shows its new chat; clicking an open agent folds it and
-  navigates nowhere.
+  own; it gets its own row once it has a message. An agent with no chats
+  shows only `New chat`. Clicking an agent pins its chats popup and does
+  not start a chat. New chat stays on the agent's hover control, its
+  menu, and the popup.
 - Exactly one row is highlighted (`ChatSessionSidebar.highlightedRow`):
   All chats while that page is on screen, else the `New chat` row of the
   agent whose untouched chat is on screen, else the chat on screen.
@@ -178,8 +191,8 @@ Rules that follow from this:
   change. Closing it from the toolbar keeps it closed across chats in that
   window until the toggle opens it again.
 - Search in the sidebar finds agents by name and chats by title. While a query
-  is active, each agent opens on its matching chats and the Agents section's
-  fold is ignored.
+  is active, the Agents section's fold is ignored, and an agent's popup lists
+  its matching chats.
 - The chat's title is always on screen in the active tab of the tab strip
   (see Tabs). On the All chats page the strip stays with no tab selected;
   the page's own heading names it. Other destinations keep the strip empty.
@@ -336,6 +349,66 @@ calls the sidebar, rail and menus use.
   dismisses and gives focus back. These keys and typing stay in the
   palette, and an input method keeps them while composing. The palette
   does not open over a dialog and closes when one appears.
+
+## Agent Mindmap
+
+⇧⌘K (View ▸ Agent Mindmap), the rail item under Chat, or the palette opens
+a full-width page (`MainSurface.agentMindmap`). The shortcut opens it as a
+jump and closes it again. `AgentMindmapModel` and `AgentMindmapLayout` hold
+the rules and geometry, `AgentMindmapLayoutStore` remembers positions,
+`AgentMindmapPage` draws it, and `ChatWindowState+AgentMindmap` runs each
+click through the calls the sidebar and palette use, so Back returns to
+the map.
+
+- Agents sit evenly on a circle around a hub, on `WorkflowCanvasGrid`, at
+  the smallest radius where no two clusters overlap. One agent sits in the
+  middle. The list matches the sidebar: Osaurus, the person's agents,
+  agents on other Macs, then shared agents.
+- Up to five clouds surround an agent: live chats, then pinned, then
+  newest. Past five, the last cloud opens All chats. Archived chats show
+  only while live.
+- Under the name are the first four entries of the agent's Action Bar
+  (`Agent.chatActionBar`), never padded. They do what the Action Bar does:
+  the prompt waits unsent in a new chat's message field. Agents that run
+  elsewhere get none, since their actions are known only once connected.
+- A live agent has a glowing ring in the tab strip's colors: breathing
+  `status.info` while working, still `status.warning` while waiting. The
+  status is also written under the name. Reduce Motion holds it still.
+- Opening the map from the chat surface records an `AgentMindmapArrival`
+  (the window's agent, or the one All chats is filtered to, and the chat
+  when its conversation was showing). From any other surface there is no
+  arrival. The page fills that agent's ring and name, and the chat's cloud,
+  with the primary action color three times; Reduce Motion holds them lit
+  instead. A chat past the cloud limit blinks the overflow cloud.
+- A clock button beside the name of each agent configured on this Mac opens
+  its Automations list through `showAgentDetail(tab: "automation")`. The
+  built-in Osaurus agent has none because automations cannot run it; remote
+  agents have none either.
+- Dragging the avatar or name moves the agent. The first drag pins every
+  agent where it is; later agents take a free place. Positions are kept in
+  `UserDefaults` until Reset Layout.
+- The map fits the window until panned or zoomed. Dragging the background
+  pans; a mostly horizontal trackpad swipe pans too. Scrolling zooms around
+  the pointer, up to zoom in whatever the natural scrolling setting (a mouse
+  notch is one `zoomStep`; a trackpad's precise scroll is continuous), as do a double-click on the background, pinch and the
+  header buttons. While the map is the main surface, the chat window takes
+  ⌘= / ⌘+ , ⌘− and ⌘0 ahead of the View menu and publishes an
+  `AgentMindmapZoomRequest`; ⌘0 sets the camera back to the fit. Zooming
+  keeps the camera center within `AgentMindmapLayout.clamp`.
+- Between the title and the layout buttons, one icon button per
+  `AgentMindmapBackground` scene turns it on; the active one is filled with
+  the primary action color and turns the scene off again. `ViewThatFits`
+  swaps the row for a menu when the header is too narrow.
+  `AgentMindmapBackgroundStore` remembers the choice, and no scene restores
+  the grid. The scenes are Dinosaur Extinction, Flower Field, Matrix, Snow
+  with Santa, Underwater Reef and Starry Sky, drawn at full strength by
+  `AgentMindmapBackgrounds.swift` (exempt from the theme lint as drawn art).
+  Over a scene, avatars, names, clouds, buttons and the hub sit on opaque
+  canvas plates and links get a canvas casing. Matrix draws cached glyph
+  outlines, and Santa stands where the fitted map covers him least.
+- Cluster hit areas scale with the zoom, so drags, clouds and quick
+  actions stay live at any zoom; a drag's screen translation is divided by
+  the zoom before it moves the agent.
 
 ## Chat surface components
 

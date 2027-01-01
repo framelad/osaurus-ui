@@ -86,10 +86,47 @@ final class UpdaterViewModel: NSObject, ObservableObject, SPUUpdaterDelegate {
         }
     }
 
+    #if DEBUG
+        /// When set, Sparkle callbacks leave `updateAvailable` alone so a
+        /// development build can show both sidebar states.
+        private(set) var debugForcedUpdateAvailability: Bool?
+    #endif
+
     override init() {
         self.channel = UpdateChannel.stored(in: .standard, appVersion: UpdateChannel.appVersion)
         super.init()
+        #if DEBUG
+            applyDebugLaunchSimulation()
+        #endif
     }
+
+    #if DEBUG
+        /// Launch arguments and env for live proof:
+        /// `-SimulateAppUpdateAvailable` / `OSAURUS_SIMULATE_UPDATE_AVAILABLE=1`
+        /// `-SimulateAppUpdateUnavailable` / `OSAURUS_SIMULATE_UPDATE_AVAILABLE=0`
+        func applyDebugLaunchSimulation(
+            arguments: [String] = ProcessInfo.processInfo.arguments,
+            environment: [String: String] = ProcessInfo.processInfo.environment
+        ) {
+            if arguments.contains("-SimulateAppUpdateAvailable")
+                || environment["OSAURUS_SIMULATE_UPDATE_AVAILABLE"] == "1"
+            {
+                developerForceUpdateAvailable(true)
+            } else if arguments.contains("-SimulateAppUpdateUnavailable")
+                || environment["OSAURUS_SIMULATE_UPDATE_AVAILABLE"] == "0"
+            {
+                developerForceUpdateAvailable(false)
+            }
+        }
+
+        /// Forces the published update flag. Pass `nil` to return to Sparkle.
+        func developerForceUpdateAvailable(_ available: Bool?) {
+            debugForcedUpdateAvailability = available
+            guard let available else { return }
+            updateAvailable = available
+            availableVersion = available ? (availableVersion ?? "debug") : nil
+        }
+    #endif
 
     /// Opens the Sparkle update UI to check and install updates.
     ///
@@ -142,6 +179,9 @@ final class UpdaterViewModel: NSObject, ObservableObject, SPUUpdaterDelegate {
         )
         let version = item.displayVersionString
         Task { @MainActor in
+            #if DEBUG
+                if self.debugForcedUpdateAvailability != nil { return }
+            #endif
             self.updateAvailable = true
             self.availableVersion = version
         }
@@ -150,6 +190,9 @@ final class UpdaterViewModel: NSObject, ObservableObject, SPUUpdaterDelegate {
     nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
         NSLog("Sparkle: didNotFindUpdate")
         Task { @MainActor in
+            #if DEBUG
+                if self.debugForcedUpdateAvailability != nil { return }
+            #endif
             self.updateAvailable = false
             self.availableVersion = nil
         }

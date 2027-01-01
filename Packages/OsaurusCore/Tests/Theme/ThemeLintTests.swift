@@ -64,7 +64,9 @@ struct ThemeLintTests {
     /// its own type scale, spacing, colors and glass over photo backdrops.
     /// Its share card also leaves the app as an image. No rule applies.
     static let fixedLookSurfaces: Set<String> = [
-        "Views/Wrapped/"
+        "Views/Wrapped/",
+        // The Agent Mindmap's background scenes are drawn art, like a picture.
+        "Views/Chat/AgentMindmapBackgrounds.swift",
     ]
 
     static let deletedTypes = [

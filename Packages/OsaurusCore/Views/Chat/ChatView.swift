@@ -12073,7 +12073,8 @@ struct ChatView: View {
                 windowState.switchToHostedAgent(device: device, agentId: agentId)
                 closeCompactDrawer()
             },
-            searchFocusRequest: windowState.navigatorSearchFocusRequestID
+            searchFocusRequest: windowState.navigatorSearchFocusRequestID,
+            agentChatsPopup: windowState.agentChatsPopup
         )
     }
 
@@ -12619,6 +12620,12 @@ struct ChatView: View {
                             .padding(.top, Self.headerHeight(theme))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .transition(pageTransition)
+                        } else if windowState.mainSurface == .agentMindmap {
+                            AgentMindmapPage(windowState: windowState)
+                                .pageArrival()
+                                .padding(.top, Self.headerHeight(theme))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .transition(pageTransition)
                         } else if windowState.mainSurface == .insights {
                             InsightsView()
                                 .pageArrival()
@@ -12769,6 +12776,10 @@ struct ChatView: View {
             // zeroed it: the tabs ran under the open inspector until its
             // width next changed. The replacement instance republishes the
             // real geometry, and a window that closes takes its state with it.
+        }
+        .coordinateSpace(name: "chatShell")
+        .overlay(alignment: .topLeading) {
+            AgentChatsPopupHost(popup: windowState.agentChatsPopup)
         }
         .background(chatBackground)
         // Allow the window to narrow down to the shell's compact minimum so it
@@ -14194,6 +14205,12 @@ extension ChatView {
             return nil
         }
 
+        // The agent chats popup closes before Escape reaches the drawer or the run.
+        if windowState.agentChatsPopup.isPresented {
+            windowState.agentChatsPopup.dismiss()
+            return nil
+        }
+
         // Inline edits and / or @ completion belong to this editor.
         if let editor = ourWindow.firstResponder as? CustomNSTextView, editor.handlesEscapeLocally {
             return event
@@ -14312,8 +14329,10 @@ private struct MainNavigationRail: View {
         VStack(spacing: theme.space.s8) {
             homeDestination
             destination(.chat, symbol: "message", label: "Chat")
+            destination(.agentMindmap, symbol: AppMenuSymbol.agentMindmap, label: "Agent Mindmap")
             destination(.workflows, symbol: "point.forward.to.point.capsulepath", label: "Workflows")
             Spacer(minLength: 8)
+            RailUpdateButtonHost()
             LessonsRailButton()
             DevicesRailButton()
             NavigationUsageButton()

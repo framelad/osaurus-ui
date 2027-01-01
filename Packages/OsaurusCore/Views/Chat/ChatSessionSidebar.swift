@@ -48,7 +48,6 @@ struct ChatSessionSidebar: View {
     @State private var visibleChatOrder: [UUID] = []
     @State private var navigatorRenameId: UUID?
     @ObservedObject private var conversations = ChatSessionsManager.shared
-    @State private var agentExpansion: [UUID: Bool] = [:]
     @State private var visibleChatCounts: [UUID: Int] = [:]
     /// The local Agents section folded to its header. Remembered across
     /// launches; a search ignores it so matches are never hidden.
@@ -102,6 +101,8 @@ struct ChatSessionSidebar: View {
     var onSelectHostedAgent: ((String, UUID) -> Void)? = nil
     /// Bumped by Edit ▸ Find ▸ Search Chats: focuses the search field.
     var searchFocusRequest: Int = 0
+    /// Opens an agent's chats beside its row. Nil in previews.
+    var agentChatsPopup: AgentChatsPopupController? = nil
     /// Export formats offered by chat rows; the type lives here because the
     /// sidebar has always been its home (`ChatSessionExportCoordinator`,
     /// `ExportChooserSheet` and `AllChatsList` share it).
@@ -206,6 +207,9 @@ struct ChatSessionSidebar: View {
             .sidebarScrollEdgeFade()
             .coordinateSpace(name: "agentList")
             .onPreferenceChange(AgentRowFramesKey.self) { agentRowFrames = $0 }
+            .onPreferenceChange(AgentChatsPopupFramesKey.self) { frames in
+                agentChatsPopup?.updateFrames(frames)
+            }
             .onPreferenceChange(VisibleChatOrderKey.self) { visibleChatOrder = Self.visibleChatOrder($0) }
             if showsBatchBar, let binding = chatSelection, binding.wrappedValue.isActive {
                 ChatBatchBar(
@@ -245,7 +249,12 @@ struct ChatSessionSidebar: View {
             } else {
                 newAgentHighlight.markSeen(localAgentId: agentId)
             }
+            publishAgentChatsPopupContent()
         }
+        .onChange(of: navigatorQuery) { _, _ in publishAgentChatsPopupContent() }
+        .onChange(of: conversations.sessions.map(\.id)) { _, _ in publishAgentChatsPopupContent() }
+        .onChange(of: activeSessionId) { _, _ in publishAgentChatsPopupContent() }
+        .onChange(of: navigatorRenameId) { _, _ in publishAgentChatsPopupContent() }
     }
 
     /// Trimmed query; empty means the lens shows everything.
@@ -266,9 +275,10 @@ struct ChatSessionSidebar: View {
     @ViewBuilder
     private func localAgentSection(_ agent: Agent) -> some View {
                     let activity = activityStatus(for: agent)
+                    let target = AgentChatsPopupTarget.local(agent.id)
                     AgentSidebarRow(
                         agent: agent,
-                        isExpanded: isAgentExpanded(agent),
+                        isExpanded: isAgentChatsPopupOpen(target),
                         activityStatus: activity,
                         activityStep: activity == nil ? nil : activityStep(for: agent),
                         sharedWorkspaceNames: sharedWorkspaceNames(for: agent),
@@ -282,20 +292,24 @@ struct ChatSessionSidebar: View {
                             unshare(SharedAgentIdentity.resolve(address: address, workspaceId: workspace.id), from: workspace)
                         },
                         isNew: newAgentHighlight.isNew(localAgentId: agent.id),
-                        onToggleExpansion: { agentExpansion[agent.id] = !isAgentExpanded(agent) },
+                        onToggleExpansion: { toggleAgentChatsPopup(target) },
+                        onHoverChanged: { hovering in
+                            guard draggingAgentId == nil else { return }
+                            if hovering {
+                                agentChatsPopup?.hoverBegan(target)
+                            } else {
+                                agentChatsPopup?.hoverEndedAgent()
+                            }
+                        },
                         onSelect: {
                             newAgentHighlight.markSeen(localAgentId: agent.id)
-                            switch Self.agentRowClick(isOpen: isAgentExpanded(agent)) {
-                            case .close:
-                                agentExpansion[agent.id] = false
-                            case .openToNewChat:
-                                agentExpansion[agent.id] = true
-                                showNewChat(with: agent)
-                            }
+                            publishAgentChatsPopupContent()
+                            agentChatsPopup?.clickAgent(target)
                         },
                         onNewChat: onNewChatWithAgent.map { start in
                             {
                                 newAgentHighlight.markSeen(localAgentId: agent.id)
+                                agentChatsPopup?.dismiss()
                                 start(agent.id)
                             }
                         },
@@ -331,46 +345,103 @@ struct ChatSessionSidebar: View {
                                 value: [agent.id: proxy.frame(in: .named("agentList"))])
                         }
                     )
-        if isAgentExpanded(agent) {
-            if !isFilteringNavigator {
-                NavigatorLinkRow(
-                    icon: "plus",
-                    title: L("New chat"),
-                    isSelected: navigatorHighlight == .newChat(agent.id)
-                ) { showNewChat(with: agent) }
-                .accessibilityLabel(Text(verbatim: L("New chat with \(agent.displayName)")))
-            }
-            let recent = navigatorChats(for: agent.id)
-            let visible = Self.navigatorVisibleChats(
-                recent, cap: Self.chatsPerAgent, activeIds: Set(activityMonitor.statuses.keys))
-            ForEach(visible) { chat in
-                navigatorConversationRow(chat, agent: agent)
-            }
-            let total = Self.allChatsCount(conversations.sessions, agentId: agent.id)
-            if let onShowAllChats, recent.count > visible.count || (!isFilteringNavigator && total > visible.count) {
-                Button {
-                    onShowAllChats(AllChatsRequest(agentId: agent.id, query: trimmedNavigatorQuery))
-                } label: {
-                    Text(verbatim: L("All \(total) chats"))
-                        .textStyle(.label)
-                        .monospacedDigit()
-                        .foregroundStyle(theme.text.tertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, NavigatorRowMetrics.textLeading)
-                        .frame(height: NavigatorRowMetrics.rowHeight)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }
-        }
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: AgentChatsPopupFramesKey.self,
+                                value: [target: proxy.frame(in: .named("chatShell"))])
+                        }
+                    }
     }
 
     /// The agent's new chat screen: its untouched chat when one is on
     /// screen, else a fresh one.
     private func showNewChat(with agent: Agent) {
         newAgentHighlight.markSeen(localAgentId: agent.id)
-        keepAgentExpansion(for: [agentId, agent.id])
+        agentChatsPopup?.dismiss()
         if navigatorHighlight == .newChat(agent.id) { return }
         onNewChatWithAgent?(agent.id)
+    }
+
+    private func isAgentChatsPopupOpen(_ target: AgentChatsPopupTarget) -> Bool {
+        agentChatsPopup?.model.target == target && agentChatsPopup?.model.isOpen == true
+    }
+
+    private func toggleAgentChatsPopup(_ target: AgentChatsPopupTarget) {
+        publishAgentChatsPopupContent()
+        agentChatsPopup?.clickAgent(target)
+    }
+
+    /// The overlay lives on the chat shell, outside this sidebar, so the
+    /// sidebar hands it the current list whenever agents, chats or search change.
+    private func publishAgentChatsPopupContent() {
+        agentChatsPopup?.publishContent { target in
+            AnyView(self.agentChatsPopupBody(target))
+        }
+    }
+
+    @ViewBuilder
+    private func agentChatsPopupBody(_ target: AgentChatsPopupTarget) -> some View {
+        switch target {
+        case .local(let id):
+            if let agent = agentManager.agent(for: id) {
+                localAgentChatsPopup(agent)
+            }
+        case .workspace(let key):
+            workspaceAgentChatsPopup(key)
+        }
+    }
+
+    @ViewBuilder
+    private func localAgentChatsPopup(_ agent: Agent) -> some View {
+        let recent = navigatorChats(for: agent.id)
+        let visible = Self.navigatorVisibleChats(
+            recent, cap: Self.chatsPerAgent, activeIds: Set(activityMonitor.statuses.keys))
+        let total = Self.allChatsCount(conversations.sessions, agentId: agent.id)
+        VStack(alignment: .leading, spacing: theme.space.s2) {
+                Text(verbatim: agent.displayName)
+                    .textStyle(.label, weight: 500)
+                    .foregroundStyle(theme.text.secondary)
+                    .padding(.horizontal, theme.space.s8)
+                    .padding(.top, theme.space.s8)
+                if !isFilteringNavigator {
+                    NavigatorLinkRow(
+                        icon: "plus",
+                        title: L("New chat"),
+                        isSelected: navigatorHighlight == .newChat(agent.id)
+                    ) { showNewChat(with: agent) }
+                    .accessibilityLabel(Text(verbatim: L("New chat with \(agent.displayName)")))
+                }
+                if visible.isEmpty {
+                    Text("No chats yet", bundle: .module)
+                        .textStyle(.label)
+                        .foregroundStyle(theme.text.tertiary)
+                        .padding(.horizontal, theme.space.s8)
+                        .frame(height: NavigatorRowMetrics.rowHeight)
+                }
+                ForEach(visible) { chat in
+                    navigatorConversationRow(chat, agent: agent, popupLeading: true)
+                }
+                if let onShowAllChats, recent.count > visible.count || (!isFilteringNavigator && total > visible.count) {
+                    Button {
+                        agentChatsPopup?.dismiss()
+                        onShowAllChats(AllChatsRequest(agentId: agent.id, query: trimmedNavigatorQuery))
+                    } label: {
+                        Text(verbatim: L("All \(total) chats"))
+                            .textStyle(.label)
+                            .monospacedDigit()
+                            .foregroundStyle(theme.text.tertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, NavigatorRowMetrics.leadingInset)
+                            .frame(height: NavigatorRowMetrics.rowHeight)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, theme.space.s4)
+            .padding(.bottom, theme.space.s8)
+        .frame(width: AgentChatsPopupPlacement.width)
+        .accessibilityLabel(Text(verbatim: agent.displayName))
     }
 
     /// Chats listed under an open agent; the rest are on the All chats page.
@@ -393,23 +464,6 @@ struct ChatSessionSidebar: View {
             !session.archived && AllChatsModel.isListed(session)
                 && (agentId.map { (session.agentId ?? Agent.defaultId) == $0 } ?? true)
         }.map(\.id)
-    }
-
-    /// Opening a chat can change the window's agent, which moves the
-    /// default (the active agent open). Fixing the agents' current state
-    /// first means a chat pick never folds or unfolds anything.
-    private func keepAgentExpansion(for ids: [UUID]) {
-        for id in ids where agentExpansion[id] == nil {
-            agentExpansion[id] = id == agentId
-        }
-    }
-
-    /// While searching, an agent opens on its matching chats and stays
-    /// folded when only its name matched; otherwise the user's choice
-    /// (default: the active agent open) holds.
-    private func isAgentExpanded(_ agent: Agent) -> Bool {
-        if isFilteringNavigator { return !navigatorChats(for: agent.id).isEmpty }
-        return agentExpansion[agent.id] ?? (agent.id == agentId)
     }
 
     /// The agent's chats the rail lists: all of them, or the ones whose
@@ -454,7 +508,8 @@ struct ChatSessionSidebar: View {
     /// move into a project: they belong to their workspace's row.
     private func navigatorConversationRow(
         _ chat: HistoryItem, agent: Agent?, showsAgentAvatar: Bool = false,
-        sharedAvatar: SharedAgentIdentity? = nil, workspaceRowKey: String? = nil
+        sharedAvatar: SharedAgentIdentity? = nil, workspaceRowKey: String? = nil,
+        popupLeading: Bool = false
     ) -> some View {
         let live = openChats.first { $0.id == chat.openTabId }?.session
         let metadata = chat.saved ?? ChatSessionData(id: chat.id, title: chat.title,
@@ -464,12 +519,12 @@ struct ChatSessionSidebar: View {
         let selection = rowSelection(for: chat)
         return SessionRow(session: metadata, agent: agent, isSelected: chat.isSelected,
             selection: selection,
-            navigatorStyle: true, showsAgentAvatar: showsAgentAvatar, sharedAvatar: sharedAvatar,
+            navigatorStyle: true, showsAgentAvatar: showsAgentAvatar, popupLeading: popupLeading,
+            sharedAvatar: sharedAvatar,
             activityStatus: activityMonitor.statuses[chat.id],
             isEditing: navigatorRenameId == chat.id,
             onSelect: {
-                keepAgentExpansion(for: [agentId] + (agent.map { [$0.id] } ?? []))
-                if let workspaceRowKey { workspaceAgentExpansion[workspaceRowKey] = true }
+                agentChatsPopup?.dismiss()
                 if let tabId = chat.openTabId { onSelectOpenChat?(tabId) }
                 else if let saved = chat.saved { onSelect(saved) }
             },
@@ -558,14 +613,14 @@ struct ChatSessionSidebar: View {
 
     /// What clicking an agent row does.
     enum AgentRowClick: Equatable {
-        /// Fold it; nothing on screen changes.
+        /// Close a popup this agent already pinned open.
         case close
-        /// Unfold it and show its new chat.
-        case openToNewChat
+        /// Pin this agent's chats popup open.
+        case openPopup
     }
 
-    nonisolated static func agentRowClick(isOpen: Bool) -> AgentRowClick {
-        isOpen ? .close : .openToNewChat
+    nonisolated static func agentRowClick(isPinnedOpen: Bool) -> AgentRowClick {
+        isPinnedOpen ? .close : .openPopup
     }
 
     private var navigatorHighlight: NavigatorHighlight {
@@ -1440,14 +1495,15 @@ struct ChatSessionSidebar: View {
         let identity = SharedAgentIdentity.resolve(address: address, workspaceId: workspace.id)
         let key = Self.workspaceRowKey(workspaceId: workspace.id, address: address)
         let chats = workspaceMemberChats(identity, workspaceId: workspace.id)
-        let expanded = isWorkspaceMemberExpanded(key, identity: identity, workspaceId: workspace.id, chats: chats)
+        let target = AgentChatsPopupTarget.workspace(key)
+        let expanded = isAgentChatsPopupOpen(target)
         let activity = SessionActivityMonitor.rollUp(chats.compactMap { activityMonitor.statuses[$0.id] })
         let toggle = {
             newAgentHighlight.markSeen(sharedAgentAddress: address)
-            let wasExpanded = expanded
-            workspaceAgentExpansion[key] = !wasExpanded
-            if wasExpanded { visibleWorkspaceChatCounts.removeValue(forKey: key) }
+            publishAgentChatsPopupContent()
+            agentChatsPopup?.clickAgent(target)
         }
+        Group {
         if let mine = identity.localAgent {
             WorkspaceAgentSidebarRow(
                 identity: identity,
@@ -1488,34 +1544,72 @@ struct ChatSessionSidebar: View {
                 onUnshare: identity.isOwnedByMe ? { unshare(identity, from: workspace) } : nil
             )
         }
-        if expanded {
-            let listed = isFilteringNavigator && !workspaceNameMatches(workspace.name)
+        }
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: AgentChatsPopupFramesKey.self,
+                    value: [target: proxy.frame(in: .named("chatShell"))])
+            }
+        }
+        .onHover { hovering in
+            if hovering {
+                agentChatsPopup?.hoverBegan(target)
+            } else {
+                agentChatsPopup?.hoverEndedAgent()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func workspaceAgentChatsPopup(_ key: String) -> some View {
+        let match = rosterStore.rosters.lazy.compactMap { roster -> (OsaurusRouterWorkspaceAgent, OsaurusRouterWorkspaceSummary)? in
+            roster.agents.first { agent in
+                Self.workspaceRowKey(workspaceId: roster.workspace.id, address: agent.agentAddress) == key
+            }.map { ($0, roster.workspace) }
+        }.first
+        if let match {
+            let identity = SharedAgentIdentity.resolve(
+                address: match.0.agentAddress.lowercased(), workspaceId: match.1.id)
+            let chats = workspaceMemberChats(identity, workspaceId: match.1.id)
+            let listed = isFilteringNavigator && !workspaceNameMatches(match.1.name)
                 ? Self.filterByName(chats, query: navigatorQuery, name: \.title)
                 : chats
             let count = visibleWorkspaceChatCounts[key] ?? 5
-            let visible = Self.navigatorVisibleChats(listed, cap: count, activeIds: Set(activityMonitor.statuses.keys))
-            if listed.isEmpty {
-                Text(identity.localAgent == nil ? L("No chats yet") : L("No teammate chats yet"))
-                    .textStyle(.label)
-                    .foregroundStyle(theme.text.tertiary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, NavigatorRowMetrics.textLeading)
-                    .frame(height: NavigatorRowMetrics.rowHeight)
-            }
-            ForEach(visible) { chat in
-                navigatorConversationRow(chat, agent: identity.localAgent, workspaceRowKey: key)
-            }
-            if listed.count > visible.count {
-                Button { visibleWorkspaceChatCounts[key] = count + 5 } label: {
-                    Text("Show more", bundle: .module)
-                        .textStyle(.label)
-                        .foregroundStyle(theme.text.tertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, NavigatorRowMetrics.textLeading)
-                        .frame(height: NavigatorRowMetrics.rowHeight)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }
+            let visible = Self.navigatorVisibleChats(
+                listed, cap: count, activeIds: Set(activityMonitor.statuses.keys))
+            VStack(alignment: .leading, spacing: theme.space.s2) {
+                    Text(verbatim: identity.name)
+                        .textStyle(.label, weight: 500)
+                        .foregroundStyle(theme.text.secondary)
+                        .padding(.horizontal, theme.space.s8)
+                        .padding(.top, theme.space.s8)
+                    if listed.isEmpty {
+                        Text(identity.localAgent == nil ? L("No chats yet") : L("No teammate chats yet"))
+                            .textStyle(.label)
+                            .foregroundStyle(theme.text.tertiary)
+                            .padding(.horizontal, theme.space.s8)
+                            .frame(height: NavigatorRowMetrics.rowHeight)
+                    }
+                    ForEach(visible) { chat in
+                        navigatorConversationRow(
+                            chat, agent: identity.localAgent, workspaceRowKey: key, popupLeading: true)
+                    }
+                    if listed.count > visible.count {
+                        Button { visibleWorkspaceChatCounts[key] = count + 5 } label: {
+                            Text("Show more", bundle: .module)
+                                .textStyle(.label)
+                                .foregroundStyle(theme.text.tertiary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, NavigatorRowMetrics.leadingInset)
+                                .frame(height: NavigatorRowMetrics.rowHeight)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, theme.space.s4)
+                .padding(.bottom, theme.space.s8)
+            .frame(width: AgentChatsPopupPlacement.width)
         }
     }
 
@@ -2218,6 +2312,8 @@ private struct AgentSidebarRow: View {
     /// Appeared during this app run and not opened yet: accent ring + pill.
     var isNew: Bool = false
     var onToggleExpansion: (() -> Void)?
+    /// Pointer entered or left the row. Hover opens the chats popup.
+    var onHoverChanged: ((Bool) -> Void)? = nil
     @State private var containsFocus = false
     let onSelect: () -> Void
     /// Start a fresh chat with this agent. Shown as a hover "+" so the user
@@ -2412,6 +2508,7 @@ private struct AgentSidebarRow: View {
         .onHover { hovering in
             // Hover reveals controls; it must not animate the row's geometry.
             isHovered = hovering
+            onHoverChanged?(hovering)
         }
     }
 
@@ -3248,6 +3345,9 @@ private struct SessionRow: View {
     /// Navigator rows outside their agent's group (Pinned) show the agent's
     /// avatar in the icon column.
     var showsAgentAvatar: Bool = false
+    /// Chat rows in the agent popup drop the empty icon column, so the title
+    /// starts at the leading inset instead of after a blank indent.
+    var popupLeading: Bool = false
     /// A teammate's agent, for a pinned workspace chat's avatar.
     var sharedAvatar: SharedAgentIdentity? = nil
     /// True while this session is in the freshly-imported flash window;
@@ -3508,10 +3608,14 @@ private struct SessionRow: View {
     private var navigatorRow: some View {
         let trailingControl = environmentTheme.assignedMetric(
             SettingsButtonSize.extraSmall.assignment("height"), fallback: environmentTheme.space.s24)
+        let showsIconColumn = !popupLeading || showsCheckbox || activityStatus != nil
+            || (showsAgentAvatar && (sharedAvatar != nil || agent != nil))
         return HStack(spacing: theme.space.s0) {
             Button(action: handleNavigatorClick) {
                 HStack(spacing: theme.space.s0) {
                     // A real view, so the column keeps its width when empty.
+                    // Popup rows omit the column when it would be blank.
+                    if showsIconColumn {
                     ZStack {
                         if showsCheckbox, let selection {
                             selectionCheckbox(selection)
@@ -3559,7 +3663,9 @@ private struct SessionRow: View {
                     .animation(navigatorActivityAnimation, value: activityStatus)
                     .padding(.leading, NavigatorRowMetrics.leadingInset)
                     .padding(.trailing, NavigatorRowMetrics.iconGap)
+                    }
                     Text(session.title.isEmpty ? L("New chat") : session.title)
+                        .padding(.leading, showsIconColumn ? 0 : NavigatorRowMetrics.leadingInset)
                         .textStyle(.label)
                         .foregroundStyle(
                             isSelected || activityStatus == .waitingForInput
@@ -4565,6 +4671,16 @@ private struct AllChatsGroupHeader: View {
 private struct AgentRowFramesKey: PreferenceKey {
     static let defaultValue: [UUID: CGRect] = [:]
     static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
+}
+
+/// Agent row frames in the chat shell, used to place the chats popup.
+private struct AgentChatsPopupFramesKey: PreferenceKey {
+    static let defaultValue: [AgentChatsPopupTarget: CGRect] = [:]
+    static func reduce(
+        value: inout [AgentChatsPopupTarget: CGRect], nextValue: () -> [AgentChatsPopupTarget: CGRect]
+    ) {
         value.merge(nextValue(), uniquingKeysWith: { $1 })
     }
 }
