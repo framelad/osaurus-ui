@@ -854,7 +854,6 @@ private struct AgentMindmapGlow: View {
             Circle()
                 .stroke(tone.foreground, lineWidth: Self.lineWidth)
                 .frame(width: diameter, height: diameter)
-                .shadow(color: tone.foreground, radius: 4 + 6 * breath)
             if let turn {
                 Circle()
                     .stroke(

@@ -59,7 +59,9 @@ enum AgentMindmapMatrixGlyphs {
 
     /// Outlines centered on the origin, y down.
     static let outlines: [Path] = {
-        let font = NSFont.monospacedSystemFont(ofSize: 15, weight: .semibold)
+        // These outlines are artwork in fixed cells, not resizable chat text.
+        guard let font = CTFontCreateUIFontForLanguage(.userFixedPitch, ThemeGlyphSize.medium.points, nil)
+        else { return [] }
         return characters.compactMap { character in
             let string = NSAttributedString(string: String(character), attributes: [.font: font])
             let line = CTLineCreateWithAttributedString(string)
@@ -559,7 +561,7 @@ struct AgentMindmapScene {
         hem.addQuadCurve(to: p(54, -52), control: p(0, -40))
         context.stroke(hem, with: .color(white), style: pen(14))
         context.fill(box(-58, -92, 116, 17, 3), with: .color(black))
-        context.stroke(box(-13, -94, 26, 21, 3), with: .color(gold), lineWidth: 5)
+        context.stroke(box(-13, -94, 26, 21, 3), with: .color(gold), style: pen(5))
 
         // Head and beard.
         context.fill(circle(p(-31, -168), 7), with: .color(skin))
@@ -588,7 +590,7 @@ struct AgentMindmapScene {
             moustache.addQuadCurve(to: p(0, -154), control: p(side * 12, -146))
             moustache.closeSubpath()
             context.fill(moustache, with: .color(white))
-            context.stroke(moustache, with: .color(rgb(0xD5DCE8)), lineWidth: 1.5)
+            context.stroke(moustache, with: .color(rgb(0xD5DCE8)), style: pen(1.5))
         }
         context.fill(circle(p(0, -166), 6.5), with: .color(rgb(0xEE8E7C)))
 
@@ -627,7 +629,7 @@ struct AgentMindmapScene {
             let y = h * (1 - cycle(dice.next(0.05 ... 0.12), dice.next()))
             bubbles.addPath(circle(p(x + sin(time + x) * 5, y), dice.next(2 ... 7)))
         }
-        context.stroke(bubbles, with: .color(rgb(0xE6FCFF, 0.7)), lineWidth: 1.3)
+        context.stroke(bubbles, with: .color(rgb(0xE6FCFF, 0.7)), style: pen(1.3))
 
         let fishColors: [UInt32] = [0xFF8C1A, 0xFF3D7F, 0xFFE14D, 0x6BF178, 0xC86BFF, 0xFF5A36]
         let s = max(0.75, h / 650)
