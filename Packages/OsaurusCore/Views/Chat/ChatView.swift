@@ -14321,6 +14321,7 @@ private struct MainNavigationRail: View {
             destination(.agentMindmap, symbol: AppMenuSymbol.agentMindmap, label: "Agent Mindmap")
             destination(.workflows, symbol: "point.forward.to.point.capsulepath", label: "Workflows")
             Spacer(minLength: 8)
+            RailUpdateButtonHost()
             LessonsRailButton()
             DevicesRailButton()
             NavigationUsageButton()

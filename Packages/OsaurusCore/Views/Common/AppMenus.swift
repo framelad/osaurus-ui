@@ -151,6 +151,18 @@ public struct DeveloperMenu: View {
                     developerButton("Reset & Test Import History Prompt", AppMenuSymbol.importHistory) {
                         AppDelegate.shared?.developerResetImportHistoryPrompt()
                     }
+
+                    Divider()
+
+                    developerButton("Simulate Update Available", AppMenuSymbol.simulateUpdateAvailable) {
+                        AppDelegate.shared?.developerSimulateUpdateAvailable()
+                    }
+                    developerButton("Simulate No Update", AppMenuSymbol.simulateNoUpdate) {
+                        AppDelegate.shared?.developerSimulateNoUpdate()
+                    }
+                    developerButton("Clear Update Simulation", AppMenuSymbol.clearUpdateSimulation) {
+                        AppDelegate.shared?.developerClearUpdateSimulation()
+                    }
                 #endif
 
                 if DeveloperCondition.designInspectorBuild.isMet {
